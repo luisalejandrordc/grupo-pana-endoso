@@ -181,8 +181,8 @@
       "description": "Van espaciosa, resistente y versátil, ideal para el transporte de pasajeros o carga con comodidad y confiabilidad.",
       "categories": ["comercial"],
       "versions": [
-        { "name": "COMMUTER 1GD DX MT (LOW ROOF)", "price": "39790" },
-        { "name": "COMMUTER 1GD DX MT (HIGH ROOF)", "price": "51790" }
+        { "name": "COMMUTER 1GD DX MT", "price": "39790" },
+        { "name": "COMMUTER 1GD DX AT", "price": "51790" }
       ],
       "colors": [
         { "name": "Blanco", "slug": "blanco", "hex": "#FEFBF3" },
