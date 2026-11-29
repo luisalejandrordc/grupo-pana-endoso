@@ -25,9 +25,9 @@ help:
 	@echo "vet             run go vet (static checks)"
 	@echo "test            run the Go tests (run make db-verify once first)"
 	@echo "run             start the API on http://localhost:8080"
-	@echo "bootstrap-admin create the first System Admin (see README)"
-	@echo "seed            populate the database with initial data"
-	@echo "email-preview   render every email template to backend/tmp/email-previews (open index.html)"
+	@echo "bootstrap-admin create the first System Admin"
+	@echo "seed            populate the database with a realistic history"
+	@echo "email-preview   render every email template to backend/tmp/email-previews"
 
 db-create:
 	-createdb $(DEV_DB)
@@ -76,8 +76,11 @@ run:
 bootstrap-admin:
 	cd backend && set -a && . ./.env && set +a && go run ./cmd/bootstrap-admin $(ARGS)
 
+# Examples:
+#   make seed ARGS="-list-images"            where each vehicle picture goes, and which ones exist
+#   make seed ARGS="-sales 120 -days 300"    a bigger history
 seed:
-	cd backend && ENV=local DATABASE_URL="${DATABASE_URL}" go run ./cmd/seed
+	cd backend && set -a && . ./.env && set +a && go run ./cmd/seed $(ARGS)
 
 email-preview:
 	cd backend && go run ./cmd/email-preview -out tmp/email-previews
