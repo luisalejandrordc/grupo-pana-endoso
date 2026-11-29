@@ -228,3 +228,71 @@ func TestUniqueValuesAreNeverRepeated(t *testing.T) {
 		}
 	}
 }
+
+func writeStaff(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "staff.local.json")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestStaffFileMissingMeansNobodyExtra(t *testing.T) {
+	people, err := loadStaffFile(filepath.Join(t.TempDir(), "nope.json"))
+	if err != nil || people != nil {
+		t.Fatalf("a missing file is fine: %v %v", people, err)
+	}
+}
+
+func TestStaffFileDefaultsAndSpecs(t *testing.T) {
+	path := writeStaff(t, `{"staff":[{"documentNumber":"70000001","firstName":"Ana","lastName":"Prueba Uno","gender":"F",
+		"birthdate":"2003-02-14","businessPhone":"999333444","businessEmail":"Ana@Example.com","hireDate":"2026-09-01"}]}`)
+	people, err := loadStaffFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := people[0]; p.DocumentType != "DNI" || p.Nationality != "Peruana" || p.Role != "system_admin" {
+		t.Errorf("defaults were not applied: %+v", p)
+	}
+	spec := realSpecs(people)[0]
+	if spec.real == nil || spec.email() != "Ana@Example.com" || spec.documentType() != "DNI" || spec.hireDate.IsZero() || !spec.photo {
+		t.Errorf("the real person must keep the typed data and get a photo: %+v", spec)
+	}
+}
+
+func TestStaffFileReportsEveryProblem(t *testing.T) {
+	path := writeStaff(t, `{"staff":[
+		{"documentNumber":"70000001","firstName":"Ana","lastName":"A","gender":"F","birthdate":"14/02/2003","businessPhone":"1","businessEmail":"a@x.com","role":"sales_advisor"},
+		{"documentNumber":"70000001","firstName":"Beto","lastName":"B","gender":"M","birthdate":"2003-02-14","businessPhone":"1","businessEmail":"A@x.com","hireDate":"soon"},
+		{"documentNumber":"70000003","firstName":"","lastName":"C"}]}`)
+	_, err := loadStaffFile(path)
+	if err == nil {
+		t.Fatal("expected problems")
+	}
+	for _, want := range []string{"only \"system_admin\"", "birthdate must look like", "hireDate must look like", "repeated 70000001", "repeated a@x.com", "firstName is required", "businessEmail is required"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in:\n%v", want, err)
+		}
+	}
+	if _, err := loadStaffFile(writeStaff(t, `{"staf":[]}`)); err == nil {
+		t.Error("a misspelled field must be an error, not silently ignored")
+	}
+}
+
+func TestTheExampleFileIsValidJSONForTheLoader(t *testing.T) {
+	people, err := loadStaffFile("assets/staff.example.json")
+	if err != nil || len(people) != 1 {
+		t.Fatalf("the template must stay loadable: %v %v", people, err)
+	}
+}
+
+func TestGeneratedTeamHasNoDuplicates(t *testing.T) {
+	docs, mails := map[string]bool{}, map[string]bool{}
+	for _, spec := range teamSpecs {
+		if docs[spec.doc] || mails[spec.email()] {
+			t.Errorf("duplicate team member %s %s", spec.first, spec.last)
+		}
+		docs[spec.doc], mails[spec.email()] = true, true
+	}
+}
