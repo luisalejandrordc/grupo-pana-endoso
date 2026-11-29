@@ -105,6 +105,10 @@ func (c *Client) get(ctx context.Context, path string, out *response) error {
 	}
 	defer res.Body.Close()
 
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out); err != nil {
+		return fmt.Errorf("codart: unreadable response: %w", err)
+	}
+
 	// Handle provider-specific errors.
 	if res.StatusCode == http.StatusNotFound {
 		return ErrEndpointNotFound
@@ -120,8 +124,5 @@ func (c *Client) get(ctx context.Context, path string, out *response) error {
 		return fmt.Errorf("codart: unexpected status %d", res.StatusCode)
 	}
 
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out); err != nil {
-		return fmt.Errorf("codart: unreadable response: %w", err)
-	}
 	return nil
 }

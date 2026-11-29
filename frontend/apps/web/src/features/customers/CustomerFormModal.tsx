@@ -189,10 +189,9 @@ export function CustomerFormModal({
       setCheck({
         state: "failed",
         message:
-          (error instanceof Error
+          error instanceof Error
             ? error.message
-            : "La consulta automática falló.") +
-          " Puedes ingresar los datos manualmente.",
+            : "La consulta automática falló. Puedes ingresar los datos manualmente.",
       });
     }
   }
