@@ -1,12 +1,12 @@
 import { ApiError, errorText, fieldErrors } from "@endosoflow/api";
-import { Badge, Callout, Field, Icon, Modal } from "@endosoflow/ui";
+import { Badge, Callout, Field, Modal } from "@endosoflow/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { documentTypeOptions } from "../../shared/lib/documentTypes";
+import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import { LockedNameHint, LookupNotice } from "../../shared/lookup/LookupNotice";
 import {
-  isDni,
   lookupSource,
-  normalizeDocument,
+  normalizeDni,
   useIdentityLookup,
 } from "../../shared/lookup/useIdentityLookup";
 import { roleLabel, roleOptions } from "../../shared/lib/roles";
@@ -71,6 +71,8 @@ export function EmployeeFormModal({
   const editing = current !== null;
   /** After a lookup the names are the registry's and stay locked until the person chooses to type them. */
   const lockedNames = !editing && form.nameSource === "looked_up";
+  /** The icon is there only for a person being created whose document can be looked up (a DNI). */
+  const showLookup = !editing && form.documentType === "DNI";
   // A lookup that answers after the document changed must not fill the names of the new one.
   const latestDocument = useRef(form.documentNumber);
   useEffect(() => {
@@ -106,9 +108,9 @@ export function EmployeeFormModal({
   }
 
   async function consultDocument() {
-    const number = normalizeDocument(form.documentNumber);
+    const number = normalizeDni(form.documentNumber);
     const found = await lookup.run(number);
-    if (!found || normalizeDocument(latestDocument.current) !== number) return;
+    if (!found || normalizeDni(latestDocument.current) !== number) return;
     setForm((old) => ({
       ...old,
       nameSource: "looked_up",
@@ -257,7 +259,7 @@ export function EmployeeFormModal({
 
           <div className="form-section">
             <p className="form-section-title">Identificación</p>
-            <div className="document-row">
+            <div className={`document-row${showLookup ? " has-lookup" : ""}`}>
               <Field label="Tipo de documento">
                 <select
                   value={form.documentType}
@@ -283,27 +285,15 @@ export function EmployeeFormModal({
                   }
                 />
               </Field>
-              {!editing && (form.documentType === "DNI" || lockedNames) && (
-                <button
-                  type="button"
-                  className="button button-secondary"
+              {showLookup && (
+                <LookupIconButton
+                  label="Consultar RENIEC y autocompletar"
+                  busy={lookup.state.status === "checking"}
                   onClick={consultDocument}
-                  disabled={
-                    lookup.state.status === "checking" ||
-                    !isDni(form.documentNumber)
-                  }
-                >
-                  <Icon
-                    name={
-                      lookup.state.status === "checking" ? "dots" : "search"
-                    }
-                    size={15}
-                  />
-                </button>
+                />
               )}
             </div>
-
-            <LookupNotice state={lookup.state} />
+            {!editing && <LookupNotice state={lookup.state} />}
           </div>
 
           <div className="form-section">

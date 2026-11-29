@@ -59,21 +59,70 @@ function show(
 const consult = () => screen.findByRole("button", { name: /Consultar RENIEC/ });
 
 describe("task 2: the signer's name from their DNI", () => {
-  it("offers the lookup for a DNI only, and only once it has eight digits", async () => {
+  it("shows the lookup as an icon beside the number, for a DNI only", async () => {
     show();
     const user = userEvent.setup();
     const button = await consult();
-    expect(button).toBeDisabled();
-    await user.type(screen.getByLabelText("Número de documento"), "45871236");
-    expect(button).toBeEnabled();
+    // An icon and nothing else: the words are its name and its tooltip.
+    expect(button).toHaveTextContent("");
+    expect(button).toHaveAttribute("title", "Consultar RENIEC y autocompletar");
+    expect(button.querySelector("svg")).not.toBeNull();
+    const cell = button.closest(".field-with-action") as HTMLElement;
+    expect(within(cell).getByLabelText("Número de documento")).toBeVisible();
 
+    for (const other of ["CE", "PAS", "CDI"]) {
+      await user.selectOptions(
+        screen.getByLabelText("Tipo de documento del firmante"),
+        other,
+      );
+      expect(
+        screen.queryByRole("button", { name: /Consultar RENIEC/ }),
+      ).toBeNull();
+    }
     await user.selectOptions(
       screen.getByLabelText("Tipo de documento del firmante"),
-      "PAS",
+      "DNI",
     );
+    expect(await consult()).toBeVisible();
+  });
+
+  it("says a DNI needs eight digits instead of asking the server", async () => {
+    const requests = show();
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByLabelText("Número de documento"),
+      "4587",
+    );
+    await user.click(await consult());
     expect(
-      screen.queryByRole("button", { name: /Consultar RENIEC/ }),
-    ).toBeNull();
+      await screen.findByText("Ingresa un DNI de 8 dígitos para consultarlo."),
+    ).toBeVisible();
+    expect(requests.some((r) => r.path === "/lookups/identity")).toBe(false);
+  });
+
+  it("turns the icon into a spinner while it asks, and back when it answers", async () => {
+    let answer!: (response: Response) => void;
+    show(signerTask(), {
+      [`GET /lookups/identity`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }) as unknown as Response,
+    });
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByLabelText("Número de documento"),
+      "45871236",
+    );
+    await user.click(await consult());
+
+    const busy = await screen.findByRole("button", { name: "Consultando…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy.querySelector(".spinner")).not.toBeNull();
+
+    answer(json(found));
+    expect(await screen.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
+    expect((await consult()).querySelector(".spinner")).toBeNull();
   });
 
   it("fills the names, locks them, and saves the signer with the name marked as looked up", async () => {
@@ -97,9 +146,6 @@ describe("task 2: the signer's name from their DNI", () => {
       "readonly",
     );
     expect(screen.getByText(/Nombre obtenido de RENIEC/)).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: /Consultar RENIEC/ }),
-    ).toBeNull();
     const lookup = requests.find((r) => r.path === "/lookups/identity")!;
     expect(lookup.search).toContain("documentType=DNI");
     expect(lookup.search).toContain("documentNumber=45871236");

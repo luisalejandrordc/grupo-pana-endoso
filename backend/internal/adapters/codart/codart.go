@@ -19,7 +19,11 @@ import (
 const DefaultBaseURL = "https://api-codart.cgrt.org"
 
 // ErrNotFound means the provider answered but has no record for the document.
-var ErrNotFound = errors.New("codart: document not found")
+var (
+	ErrNotFound         = errors.New("codart: document not found")
+	ErrUnauthenticated  = errors.New("codart: invalid or inactive API key")
+	ErrEndpointNotFound = errors.New("codart: endpoint not found")
+)
 
 // Person is the name data returned for a DNI. LastName joins the first and second surname.
 type Person struct {
@@ -46,7 +50,9 @@ func New(baseURL, token string, httpClient *http.Client) *Client {
 }
 
 type response struct {
-	Result struct {
+	Success bool   `json:"sucess"`
+	Message string `json:"message"`
+	Result  struct {
 		FirstName      string `json:"first_name"`
 		FirstLastName  string `json:"first_last_name"`
 		SecondLastName string `json:"second_last_name"`
@@ -99,14 +105,24 @@ func (c *Client) get(ctx context.Context, path string, out *response) error {
 	}
 	defer res.Body.Close()
 
-	switch {
-	case res.StatusCode == http.StatusNotFound:
-		return ErrNotFound
-	case res.StatusCode < 200 || res.StatusCode > 299:
-		return fmt.Errorf("codart: unexpected status %d", res.StatusCode)
-	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out); err != nil {
 		return fmt.Errorf("codart: unreadable response: %w", err)
 	}
+
+	// Handle provider-specific errors.
+	if res.StatusCode == http.StatusNotFound {
+		return ErrEndpointNotFound
+	}
+	message := strings.ToLower(out.Message)
+	if strings.Contains(message, "unauthenticated") {
+		return ErrUnauthenticated
+	}
+	if strings.Contains(message, "no se encontraron resultados") {
+		return ErrNotFound
+	}
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return fmt.Errorf("codart: unexpected status %d", res.StatusCode)
+	}
+
 	return nil
 }

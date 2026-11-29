@@ -26,6 +26,49 @@
   background: var(--warn-wash);
 }
 
+/*
+ * The row of a document: its type, its number and, when it can be looked up, the icon button. The row has a third
+ * column only then, so a document that cannot be looked up gets the whole width.
+ */
+.document-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: var(--space-3) 14px;
+}
+
+.document-row.has-lookup {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+
+/* A field with the icon beside it, as one cell of a form grid (task 2's signer). */
+.field-with-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3) 14px;
+}
+
+.lookup-icon-button {
+  width: 40px;
+  padding: 0;
+}
+
+@media (max-width: 760px) {
+  .document-row {
+    grid-template-columns: 1fr;
+  }
+
+  /* The type on its own row, then the number with the icon beside it. */
+  .document-row.has-lookup {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .document-row.has-lookup > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .lookup-row {
   display: grid;
   gap: var(--space-2);
