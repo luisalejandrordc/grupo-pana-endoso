@@ -231,7 +231,6 @@ type seeder struct {
 	sales     *sales.Service
 	tasks     *tasks.Service
 	docs      *documents.Service
-	// dashboard *dashboard.Service
 
 	team     []*member
 	admin    *member   // the first admin: acts for the setup work
@@ -279,9 +278,8 @@ func newSeeder(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, st st
 			DB: pool, Images: st.catalog, Documents: docs, DocumentStore: st.documents,
 			Notifier: notifier, Logger: logger, Now: clk.Now,
 		}),
-		tasks: tasks.NewService(tasks.Deps{DB: pool, Sales: gate, Documents: docs, Notifier: notifier, Logger: logger, Now: clk.Now}),
-		docs:  docs,
-		// dashboard:  dashboard.NewService(dashboard.Deps{DB: pool, Logger: logger}),
+		tasks:      tasks.NewService(tasks.Deps{DB: pool, Sales: gate, Documents: docs, Notifier: notifier, Logger: logger, Now: clk.Now}),
+		docs:       docs,
 		unique:     map[string]bool{},
 		realEmails: map[string]bool{},
 		seq:        map[string]int{},

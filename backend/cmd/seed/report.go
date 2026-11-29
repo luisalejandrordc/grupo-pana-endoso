@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// report prints how to sign in and what the dashboard now shows. The dashboard numbers come from the real
-// dashboard service, so this doubles as a check that the history is rich enough.
+// report prints a summary of the seeding process, including execution timings,
+// employee and customer credentials, created records, and validation metrics.
 func (s *seeder) report(took time.Duration) {
 	fmt.Printf("\nSeed ready in %s. Every account uses the password %q.\n", formatDuration(took), s.opts.password)
 	if len(s.timings) > 0 {
@@ -58,24 +58,6 @@ func (s *seeder) report(took time.Duration) {
 
 	fmt.Printf("\nCreated: %d employees, %d customers, %d models, %d sales (%d completed, %d cancelled), %d tasks completed, %d documents.\n",
 		s.stats.employees, s.stats.customers, len(s.cars), s.stats.sales, s.stats.completed, s.stats.cancelled, s.stats.tasks, s.stats.documents)
-
-	// if sum, err := s.dashboard.Summary(s.ctx, s.admin.actor, dashboard.Filter{}); err == nil {
-	// 	k := sum.Kpis
-	// 	rate := "–"
-	// 	if k.ClosingRate != nil {
-	// 		rate = fmt.Sprintf("%.1f%%", *k.ClosingRate)
-	// 	}
-	// 	fmt.Printf("\nDashboard, last 90 days: %d active sales, %d created, %d completed, %d cancelled, closing rate %s.\n",
-	// 		k.ActiveSales, k.CreatedInPeriod, k.CompletedInPeriod, k.CancelledInPeriod, rate)
-	// 	fmt.Printf("  Right now: %d overdue tasks, %d approaching their deadline, %d stalled.\n", k.OverdueTasks, k.ApproachingTasks, k.StalledTasks)
-	// 	var months []string
-	// 	for _, t := range sum.Trend {
-	// 		months = append(months, fmt.Sprintf("%s %d/%d/%d", t.Month, t.Created, t.Completed, t.Cancelled))
-	// 	}
-	// 	fmt.Printf("  Monthly created/completed/cancelled: %s\n", strings.Join(months, " · "))
-	// } else {
-	// 	fmt.Println("\n(could not read the dashboard summary:", err, ")")
-	// }
 
 	var reopened, payMismatch, invMismatch int
 	_ = s.pool.QueryRow(s.ctx, `SELECT count(*) FROM audit_logs WHERE action = 'REOPENED' AND entity_type = 'task_instance'`).Scan(&reopened)
