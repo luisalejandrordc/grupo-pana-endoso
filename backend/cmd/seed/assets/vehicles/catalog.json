@@ -120,9 +120,9 @@
       ],
       "colors": [
         {
-          "name": "Blanco Perlado",
-          "slug": "blanco-perlado",
-          "hex": "#D4D3D0"
+          "name": "Blanco",
+          "slug": "blanco",
+          "hex": "#ECF0F3"
         },
         { "name": "Negro Mica", "slug": "negro-mica", "hex": "#151717" },
         {
