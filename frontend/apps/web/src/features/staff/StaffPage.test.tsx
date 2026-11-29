@@ -840,18 +840,61 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
   const consult = (dialog: ReturnType<typeof within>) =>
     dialog.getByRole("button", { name: /Consultar RENIEC/ });
 
-  it("offers the lookup for a DNI only, and only once the DNI has eight digits", async () => {
+  it("shows the lookup as an icon, in the row of the document, for a DNI only", async () => {
     const { user, dialog } = await openCreate();
-    expect(consult(dialog)).toBeDisabled();
-    await user.type(dialog.getByLabelText("Número de documento"), "4587123");
-    expect(consult(dialog)).toBeDisabled();
-    await user.type(dialog.getByLabelText("Número de documento"), "6");
-    expect(consult(dialog)).toBeEnabled();
+    const button = consult(dialog);
+    // An icon and nothing else: the words are its name and its tooltip.
+    expect(button).toHaveTextContent("");
+    expect(button).toHaveAttribute("title", "Consultar RENIEC y autocompletar");
+    expect(button.querySelector("svg")).not.toBeNull();
+    const row = button.closest(".document-row") as HTMLElement;
+    expect(within(row).getByLabelText("Tipo de documento")).toBeVisible();
+    expect(within(row).getByLabelText("Número de documento")).toBeVisible();
 
-    await user.selectOptions(dialog.getByLabelText("Tipo de documento"), "CE");
+    for (const other of ["CE", "PAS"]) {
+      await user.selectOptions(
+        dialog.getByLabelText("Tipo de documento"),
+        other,
+      );
+      expect(
+        dialog.queryByRole("button", { name: /Consultar RENIEC/ }),
+      ).toBeNull();
+      expect(row).not.toHaveClass("has-lookup");
+    }
+    await user.selectOptions(dialog.getByLabelText("Tipo de documento"), "DNI");
+    expect(consult(dialog)).toBeVisible();
+    expect(row).toHaveClass("has-lookup");
+  });
+
+  it("says a DNI needs eight digits instead of asking the server", async () => {
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "4587");
+    await user.click(consult(dialog));
     expect(
-      dialog.queryByRole("button", { name: /Consultar RENIEC/ }),
-    ).toBeNull();
+      await dialog.findByText("Ingresa un DNI de 8 dígitos para consultarlo."),
+    ).toBeVisible();
+    expect(calling("GET", "/lookups/identity")).toHaveLength(0);
+  });
+
+  it("turns the icon into a spinner while it asks, and back when it answers", async () => {
+    let answer!: (response: Response) => void;
+    answers["GET /lookups/identity"] = () =>
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }) as unknown as Response;
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.click(consult(dialog));
+
+    const busy = await dialog.findByRole("button", { name: "Consultando…" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy.querySelector(".spinner")).not.toBeNull();
+
+    answer(json(found));
+    expect(await dialog.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
+    expect(consult(dialog)).toBeEnabled();
+    expect(consult(dialog).querySelector(".spinner")).toBeNull();
   });
 
   it("fills the names, locks them, and creates the person with the name marked as looked up", async () => {
@@ -872,7 +915,7 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     expect(dialog.getByLabelText("Apellidos")).toHaveAttribute("readonly");
     expect(dialog.getByText(/Nombre obtenido de RENIEC/)).toBeVisible();
     expect(dialog.getByText(/Obtenido de RENIEC\./)).toBeVisible();
-    // Asked with the document, once; the button is gone so the allowance is not spent twice.
+    // Asked with the document, once.
     expect(calling("GET", "/lookups/identity")).toHaveLength(1);
     expect(
       calling("GET", "/lookups/identity")[0].params.get("documentType"),
@@ -880,9 +923,6 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     expect(
       calling("GET", "/lookups/identity")[0].params.get("documentNumber"),
     ).toBe("45871236");
-    expect(
-      dialog.queryByRole("button", { name: /Consultar RENIEC/ }),
-    ).toBeNull();
 
     fireEvent.change(dialog.getByLabelText("Fecha de nacimiento"), {
       target: { value: "1990-01-01" },

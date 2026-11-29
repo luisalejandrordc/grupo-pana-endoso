@@ -11,11 +11,9 @@ export type LookupState =
   | { status: "filled"; message: string }
   | { status: "failed"; message: string };
 
-export const normalizeDocument = (value: string) => value.replace(/\s+/g, "");
-export const isDni = (value: string) =>
-  /^[0-9]{8}$/.test(normalizeDocument(value));
-export const isRUC = (value: string) =>
-  /^[0-9]{11}$/.test(normalizeDocument(value));
+export const normalizeDni = (value: string) => value.replace(/\s+/g, "");
+export const isDni = (value: string) => /^[0-9]{8}$/.test(normalizeDni(value));
+export const isRUC = (value: string) => /^[0-9]{11}$/.test(normalizeDni(value));
 
 /**
  * Looks a DNI up (RENIEC, through Codart) to fill a name, for the forms that take one: the new employee and the
@@ -31,7 +29,7 @@ export function useIdentityLookup() {
   /** Returns the names found, or null when there are none (the state says why). */
   const run = useCallback(
     async (documentNumber: string): Promise<IdentityResult | null> => {
-      const number = normalizeDocument(documentNumber);
+      const number = normalizeDni(documentNumber);
       if (!isDni(number)) {
         setState({
           status: "failed",
