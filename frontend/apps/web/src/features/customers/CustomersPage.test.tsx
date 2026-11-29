@@ -391,3 +391,102 @@ describe("resending the activation link", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 });
+
+// ---- the lookup icon of the document row ----
+
+describe("the lookup icon of the document row", () => {
+  const openCreate = async () => {
+    const view = renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo cliente/ }),
+    );
+    return { ...view, user, dialog: within(await screen.findByRole("dialog")) };
+  };
+  const icon = (dialog: ReturnType<typeof within>) =>
+    dialog.queryByRole("button", { name: "Verificar y autocompletar" });
+
+  it("is an icon without words, in the same row as the document type and number", async () => {
+    const { dialog } = await openCreate();
+    const button = icon(dialog)!;
+    expect(button).toHaveTextContent("");
+    expect(button).toHaveAttribute("title", "Verificar y autocompletar");
+    expect(button.querySelector("svg")).not.toBeNull();
+    const row = button.closest(".document-row") as HTMLElement;
+    expect(within(row).getByLabelText("Tipo de documento")).toBeVisible();
+    expect(within(row).getByLabelText("Número de documento")).toBeVisible();
+  });
+
+  it("is there for a DNI and goes away for the documents that cannot be looked up", async () => {
+    const { user, dialog } = await openCreate();
+    expect(icon(dialog)).toBeVisible();
+    for (const other of ["CE", "PAS", "CDI"]) {
+      await user.selectOptions(
+        dialog.getByLabelText("Tipo de documento"),
+        other,
+      );
+      expect(icon(dialog)).toBeNull();
+    }
+    await user.selectOptions(dialog.getByLabelText("Tipo de documento"), "DNI");
+    expect(icon(dialog)).toBeVisible();
+  });
+
+  it("is there for an organization, whose only document is a RUC", async () => {
+    const { user, dialog } = await openCreate();
+    await user.selectOptions(
+      dialog.getByLabelText("Tipo de cliente"),
+      "embajada",
+    );
+    expect(dialog.getByLabelText("Tipo de documento")).toHaveValue("RUC");
+    expect(icon(dialog)).toBeVisible();
+  });
+
+  it("is not in the record of an existing customer, which is not looked up again", async () => {
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(icon(dialog)).toBeNull();
+  });
+
+  it("asks for a valid number instead of calling the server", async () => {
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "123");
+    await user.click(icon(dialog)!);
+    expect(
+      await dialog.findByText(
+        "Ingresa un número de documento válido antes de verificar.",
+      ),
+    ).toBeVisible();
+    expect(calls.some((c) => c.path === "/customers/lookup")).toBe(false);
+  });
+
+  it("shows a spinner while it checks, then fills the names", async () => {
+    let answer!: (response: Response) => void;
+    override = (call) =>
+      call.path === "/lookups/identity"
+        ? (new Promise<Response>((resolve) => {
+            answer = resolve;
+          }) as unknown as Response)
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.click(icon(dialog)!);
+
+    const busy = await dialog.findByRole("button", { name: "Consultando…" });
+    expect(busy).toBeDisabled();
+    expect(busy.querySelector(".spinner")).not.toBeNull();
+
+    answer(
+      json({
+        documentType: "DNI",
+        documentNumber: "45871236",
+        source: "provider",
+        firstName: "LUIS ALBERTO",
+        lastName: "QUISPE HUAMÁN",
+      }),
+    );
+    expect(await dialog.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
+    expect(icon(dialog)).toBeEnabled();
+  });
+});

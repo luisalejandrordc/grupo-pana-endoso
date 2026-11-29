@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, errorText } from "@endosoflow/api";
 import { Badge, Field, Icon, Modal, type Toast } from "@endosoflow/ui";
+import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import type { Role } from "../../shared/types";
 import { customersApi, type ApiCustomer } from "./api";
 import { DeleteDialog, StatusDialog } from "./CustomerDialogs";
@@ -43,7 +44,6 @@ type Check =
   | { state: "checking" }
   | { state: "exists"; customer: ApiCustomer }
   | { state: "restricted"; name: string }
-  | { state: "free"; message: string }
   | { state: "filled"; message: string }
   | { state: "failed"; message: string };
 
@@ -90,6 +90,8 @@ export function CustomerFormModal({
   const pendingActivation =
     !!current && current.isActive && !current.activatedAt;
   const lockedNames = !editing && form.nameSource === "looked_up";
+  /** The icon is there only when the document can be looked up (DNI and RUC) and a customer is being created. */
+  const showLookup = !editing && canLookUp(form.documentType);
   const changed = current ? toUpdateBody(current, form).changed : true;
   // A customer that already exists must not be created again.
   const duplicate =
@@ -159,14 +161,6 @@ export function CustomerFormModal({
       });
       return;
     }
-    if (!canLookUp(form.documentType)) {
-      setCheck({
-        state: "free",
-        message:
-          "No hay un cliente con este documento. Completa los datos manualmente.",
-      });
-      return;
-    }
     try {
       const identity = await customersApi.lookupIdentity(
         form.documentType,
@@ -195,9 +189,10 @@ export function CustomerFormModal({
       setCheck({
         state: "failed",
         message:
-          error instanceof Error
+          (error instanceof Error
             ? error.message
-            : "La consulta automática falló.",
+            : "La consulta automática falló.") +
+          " Puedes ingresar los datos manualmente.",
       });
     }
   }
@@ -380,7 +375,7 @@ export function CustomerFormModal({
               ))}
             </select>
           </Field>
-          <div className="document-row">
+          <div className={`document-row${showLookup ? " has-lookup" : ""}`}>
             <Field label="Tipo de documento" error={errors.documentType}>
               <select
                 value={form.documentType}
@@ -412,21 +407,12 @@ export function CustomerFormModal({
                 }
               />
             </Field>
-            {!editing && (canLookUp(form.documentType) || lockedNames) && (
-              <button
-                type="button"
-                className="button button-secondary"
+            {showLookup && (
+              <LookupIconButton
+                label="Verificar y autocompletar"
+                busy={check.state === "checking"}
                 onClick={runCheck}
-                disabled={
-                  check.state === "checking" ||
-                  !isValidDocumentNumber(form.documentType, form.documentNumber)
-                }
-              >
-                <Icon
-                  name={check.state === "checking" ? "dots" : "search"}
-                  size={15}
-                />
-              </button>
+              />
             )}
           </div>
 
@@ -685,13 +671,6 @@ function CheckResult({
             No forma parte de tu cartera: se vinculará a ti cuando crees una
             venta para él, así que no hace falta volver a crearlo.
           </span>
-        </div>
-      );
-    case "free":
-      return (
-        <div className="check-card" role="status">
-          <Icon name="check-circle" size={15} />
-          <span>{check.message}</span>
         </div>
       );
     case "filled":
