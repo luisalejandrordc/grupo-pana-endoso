@@ -1,0 +1,18 @@
+{
+  "staff": [
+    {
+      "documentType": "DNI",
+      "documentNumber": "00000000",
+      "firstName": "Your first names",
+      "lastName": "Your last names",
+      "nationality": "Peruana",
+      "gender": "M",
+      "birthdate": "2004-10-03",
+      "hireDate": "2026-01-01",
+      "businessPhone": "999111222",
+      "businessEmail": "you@your-real-domain.com",
+      "personalPhone": "",
+      "personalEmail": ""
+    }
+  ]
+}
