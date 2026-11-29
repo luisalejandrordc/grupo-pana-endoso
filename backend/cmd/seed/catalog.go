@@ -269,7 +269,15 @@ type carColor struct {
 
 // popularity makes some models sell much more than others, like a real dealer's mix.
 var popularity = map[string]float64{
-	"hilux": 5, "corolla-cross": 4, "yaris": 3.5, "raize": 3, "fortuner": 2.5, "rav4": 2, "hiace": 1.5, "land-cruiser-prado": 1,
+	"hilux":         5,
+	"corolla-cross": 4,
+	"yaris":         3.5,
+	"corolla":       3.5,
+	"raize":         3,
+	"fortuner":      2.5,
+	"agya":          2.5,
+	"rav4":          2,
+	"hiace":         1.5,
 }
 
 // seedCatalog creates every model with its versions, colors and pictures through the catalog service, so the
