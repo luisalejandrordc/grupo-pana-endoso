@@ -65,16 +65,19 @@ func TestLookupRUCReturnsTheLegalName(t *testing.T) {
 }
 
 func TestNotFoundCases(t *testing.T) {
-	for name, client := range map[string]*Client{
-		"http 404":     serve(t, 404, `{}`, nil),
-		"empty result": serve(t, 200, `{"result":{}}`, nil),
-	} {
-		if _, err := client.LookupDNI(context.Background(), "12345678"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: dni err = %v, want ErrNotFound", name, err)
-		}
-		if _, err := client.LookupRUC(context.Background(), "20123456789"); !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: ruc err = %v, want ErrNotFound", name, err)
-		}
+	client := serve(t, 404, `{}`, nil)
+	if _, err := client.LookupDNI(context.Background(), "12345678"); !errors.Is(err, ErrEndpointNotFound) {
+		t.Errorf("%s: dni err = %v, want ErrEndpointNotFound", "http 404", err)
+	}
+	if _, err := client.LookupRUC(context.Background(), "20123456789"); !errors.Is(err, ErrEndpointNotFound) {
+		t.Errorf("%s: ruc err = %v, want ErrEndpointNotFound", "http 404", err)
+	}
+	client = serve(t, 200, `{"message": "Consulta realizada exitosamente.", "result":{}}`, nil)
+	if _, err := client.LookupDNI(context.Background(), "12345678"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("%s: dni err = %v, want ErrNotFound", "empty result", err)
+	}
+	if _, err := client.LookupRUC(context.Background(), "20123456789"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("%s: ruc err = %v, want ErrNotFound", "empty result", err)
 	}
 }
 
