@@ -13,7 +13,6 @@ export type LookupState =
 
 export const normalizeDni = (value: string) => value.replace(/\s+/g, "");
 export const isDni = (value: string) => /^[0-9]{8}$/.test(normalizeDni(value));
-export const isRUC = (value: string) => /^[0-9]{11}$/.test(normalizeDni(value));
 
 /**
  * Looks a DNI up (RENIEC, through Codart) to fill a name, for the forms that take one: the new employee and the

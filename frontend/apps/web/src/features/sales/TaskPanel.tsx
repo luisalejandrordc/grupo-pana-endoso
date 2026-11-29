@@ -6,11 +6,11 @@ import {
   Icon,
   type Toast,
 } from "@endosoflow/ui";
+import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import { LockedNameHint, LookupNotice } from "../../shared/lookup/LookupNotice";
 import {
-  isDni,
   lookupSource,
-  normalizeDocument,
+  normalizeDni,
   useIdentityLookup,
 } from "../../shared/lookup/useIdentityLookup";
 import { tasksApi, type ApiSale, type ApiTaskDetail } from "./api";
@@ -173,10 +173,9 @@ function TaskBody({
   }, [dirty, onDirtyChange]);
 
   async function consultSigner() {
-    const dni = normalizeDocument(draft.signerDocumentNumber ?? "");
+    const dni = normalizeDni(draft.signerDocumentNumber ?? "");
     const found = await lookup.run(dni);
-    if (!found || normalizeDocument(latestSignerDocument.current) !== dni)
-      return;
+    if (!found || normalizeDni(latestSignerDocument.current) !== dni) return;
     setDraft((old) => applyLookup(old, found));
     setErrors(({ signerFirstName: _f, signerLastName: _l, ...rest }) => rest);
   }
@@ -315,37 +314,32 @@ function TaskBody({
       </Field>
     );
     if (!signer) return field;
-    // The lookup sits right under the signer's document, and the way to unlock the names right under them.
-    if (def.key === "signerDocumentNumber")
+    // The lookup is an icon beside the signer's document number; its result is shown right under that row.
+    if (def.key === "signerDocumentNumber") {
+      const showLookup =
+        editable && draft.signerDocumentType === SIGNER_LOOKUP_TYPE;
       return (
         <Fragment key={key}>
-          {field}
-          {editable &&
-            (draft.signerDocumentType === SIGNER_LOOKUP_TYPE || nameLooked) && (
-              <div className="span-2 lookup-row">
-                {!nameLooked && (
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={consultSigner}
-                    disabled={
-                      lookup.state.status === "checking" ||
-                      !isDni(draft.signerDocumentNumber ?? "")
-                    }
-                  >
-                    <Icon
-                      name={
-                        lookup.state.status === "checking" ? "dots" : "search"
-                      }
-                      size={15}
-                    />
-                  </button>
-                )}
-                <LookupNotice state={lookup.state} />
-              </div>
-            )}
+          {showLookup ? (
+            <div className="field-with-action">
+              {field}
+              <LookupIconButton
+                label="Consultar RENIEC y autocompletar"
+                busy={lookup.state.status === "checking"}
+                onClick={consultSigner}
+              />
+            </div>
+          ) : (
+            field
+          )}
+          {editable && lookup.state.status !== "idle" && (
+            <div className="span-2">
+              <LookupNotice state={lookup.state} />
+            </div>
+          )}
         </Fragment>
       );
+    }
     if (def.key === "signerLastName" && nameLooked)
       return (
         <Fragment key={key}>

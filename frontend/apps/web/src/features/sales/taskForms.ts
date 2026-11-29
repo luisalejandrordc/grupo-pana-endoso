@@ -166,7 +166,7 @@ export const taskForms: Record<number, FieldGroup[]> = {
           key: "signerDocumentNumber",
           label: "Número de documento",
           kind: "text",
-          hint: "Se guarda junto con el tipo.",
+          // hint: "Se guarda junto con el tipo.",
         },
         { key: "signerFirstName", label: "Nombres del firmante", kind: "text" },
         {
