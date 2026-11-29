@@ -40,15 +40,53 @@ approaching and stalled tasks come out of the SLA arithmetic and are not faked.
 
 ## Accounts
 
-Every account uses the password `Demo-12345!` (change it with `-password`). Employees sign in with their DNI,
-for example `40123001` and `40123009` (the two system admins), `40123002` (manager), `40123003`…`40123007`
-(advisors; `40123008` is the advisor who left, so his account is inactive). Customers sign in to the
-portal with their document type and number, for example `RUC 20601000011` (Embajada del Japón). The run prints
-the full list at the end.
+Every account uses the password `Demo-12345!` (change it with `-password`). Employees sign in with their
+document and password: `40123001` and `40123009` (the two generated system admins), `40123002` (manager),
+`40123003`…`40123007` (advisors; `40123008` is the advisor who left, so his account is inactive). Customers sign
+in to the portal with their document type and number, for example `RUC 20601000011` (Embajada del Japón). The
+run prints the full list at the end.
 
-The first admin is created like `make bootstrap-admin` does and the second one by the first, through the normal
-staff flow. If the database already has a System Admin, the seed uses that account as the first admin (it does
-not create `40123001`, and its password stays yours) and still creates `40123009`.
+Every employee, the first admin included, is created through the same `staff.Create` flow as in the
+application, then activated through the welcome link. The very first account is created acting as the system
+employee that every database starts with (the same one the bootstrap command records as creator), so no special
+bootstrap path is needed. Employees marked with a photo in `cast.go` get one; the rest are left without, so both
+states can be seen in the interface.
+
+## Real people
+
+To have accounts with real data (your own name, birthdate, email...), copy `assets/staff.example.json` to
+`assets/staff.local.json` and fill it in. That file is git-ignored, so personal data never reaches the repository.
+
+```json
+{
+  "staff": [
+    {
+      "documentType": "DNI",
+      "documentNumber": "...",
+      "firstName": "...",
+      "lastName": "...",
+      "gender": "M",
+      "birthdate": "2004-10-05",
+      "hireDate": "2026-01-01",
+      "businessPhone": "...",
+      "businessEmail": "you@your-domain.com"
+    }
+  ]
+}
+```
+
+- Required: `documentNumber`, `firstName`, `lastName`, `gender`, `birthdate`, `businessPhone`, `businessEmail`.
+  Optional: `documentType` (DNI, CE or PAS; DNI by default), `nationality` (Peruana), `hireDate`, `personalPhone`,
+  `personalEmail`. They are created as system admins; no other role is supported here.
+- The data is stored exactly as typed. A `hireDate` inside the simulated history is the day the account is created;
+  an earlier one (or none) means the account was created when the system started.
+- A photo is added from `assets/avatars/<document number>.jpg`, or drawn if there is none.
+- Their sign-in activity is simulated like everyone else's, with the demo password.
+- Their notifications are recorded as already sent and **never left pending**, so a running API with mail
+  configured will not send old messages to those addresses.
+- If the database already has any of those document numbers or emails (an admin you created with
+  `make bootstrap-admin`, for example), the seed stops before writing anything. Reset the database or take that
+  person out of the file.
 
 ## Files and R2
 
@@ -62,26 +100,27 @@ there until you remove them in Cloudflare.
 
 Put real photos in `assets/vehicles/<model>/<color>/<viewpoint>.jpg` (also `.png` or `.webp`). See
 [assets/vehicles/README.md](assets/vehicles/README.md). Colors without a `main_view` get a drawn placeholder, or
-the run fails if you pass `-require-photos`. Employee photos are optional: `assets/avatars/<document number>.jpg`.
+the run fails if you pass `-require-photos`. Employee photos are optional too: `assets/avatars/<document number>.jpg` (see its README).
 
 ## Flags
 
-| Flag              | Default                      |                                                         |
-| ----------------- | ---------------------------- | ------------------------------------------------------- |
-| `-sales`          | 72                           | sales to create                                         |
-| `-days`           | 210                          | days of history (the dashboard keeps up to three years) |
-| `-seed`           | 7                            | random seed; the same value tells the same story        |
-| `-password`       | `Demo-12345!`                | password of every account                               |
-| `-vehicles`       | `./cmd/seed/assets/vehicles` | pictures folder (`SEED_VEHICLES_DIR`)                   |
-| `-avatars`        | `./cmd/seed/assets/avatars`  | employee photos folder (`SEED_AVATARS_DIR`)             |
-| `-require-photos` | off                          | fail if a color has no real `main_view`                 |
-| `-list-images`    | off                          | show where pictures go and exit                         |
-| `-pending`        | 0                            | leave the newest N notifications pending                |
-| `-yes`            | off                          | confirm seeding a staging environment                   |
+| Flag              | Default                              |                                                         |
+| ----------------- | ------------------------------------ | ------------------------------------------------------- |
+| `-sales`          | 72                                   | sales to create                                         |
+| `-days`           | 210                                  | days of history (the dashboard keeps up to three years) |
+| `-seed`           | 7                                    | random seed; the same value tells the same story        |
+| `-password`       | `Demo-12345!`                        | password of every account                               |
+| `-vehicles`       | `./cmd/seed/assets/vehicles`         | pictures folder (`SEED_VEHICLES_DIR`)                   |
+| `-avatars`        | `./cmd/seed/assets/avatars`          | employee photos folder (`SEED_AVATARS_DIR`)             |
+| `-staff-file`     | `./cmd/seed/assets/staff.local.json` | real people to create as admins (`SEED_STAFF_FILE`)     |
+| `-require-photos` | off                                  | fail if a color has no real `main_view`                 |
+| `-list-images`    | off                                  | show where pictures go and exit                         |
+| `-pending`        | 0                                    | leave the newest N notifications pending                |
+| `-yes`            | off                                  | confirm seeding a staging environment                   |
 
 ## Changing the data
 
 - Catalog: edit `assets/vehicles/catalog.json` (models, versions, prices, colors).
-- Team and customers: `cast.go`. Scenario mix (shares of cancelled, reopened, slow sales...): `makePlans` in
+- Generated team and customers: `cast.go` (for example, delete the Ricardo line to have one generated admin fewer). Scenario mix (shares of cancelled, reopened, slow sales...): `makePlans` in
   `sales.go`. Task durations: `duration` and `waitHours` in `sales.go`.
 - Tests that need no database: `go test ./cmd/seed`.

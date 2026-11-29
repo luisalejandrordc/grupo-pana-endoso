@@ -100,20 +100,25 @@ var sendErrors = []string{
 // sent a few seconds after they were queued, a few skipped or failed for good. Nothing stays pending unless
 // -pending asks for it, because a running API would try to send those.
 func (s *seeder) finishNotifications() error {
-	rows, err := s.pool.Query(s.ctx, `SELECT id, created_at FROM notification_logs
-		WHERE recipient_email LIKE '%@' || $1 OR recipient_email LIKE '%@' || $2
-		ORDER BY created_at DESC, id`, employeeDomain, customerDomain)
+	real := make([]string, 0, len(s.realEmails))
+	for email := range s.realEmails {
+		real = append(real, email)
+	}
+	rows, err := s.pool.Query(s.ctx, `SELECT id, created_at, lower(recipient_email) = ANY($3) FROM notification_logs
+		WHERE recipient_email LIKE '%@' || $1 OR recipient_email LIKE '%@' || $2 OR lower(recipient_email) = ANY($3)
+		ORDER BY created_at DESC, id`, employeeDomain, customerDomain, real)
 	if err != nil {
 		return err
 	}
 	type row struct {
-		id uuid.UUID
-		at time.Time
+		id   uuid.UUID
+		at   time.Time
+		real bool
 	}
 	var all []row
 	for rows.Next() {
 		var r row
-		if err := rows.Scan(&r.id, &r.at); err != nil {
+		if err := rows.Scan(&r.id, &r.at, &r.real); err != nil {
 			rows.Close()
 			return err
 		}
@@ -127,12 +132,12 @@ func (s *seeder) finishNotifications() error {
 	batch := &pgx.Batch{}
 	for i, r := range all {
 		switch {
-		case i < s.opts.pending:
+		case i < s.opts.pending && !r.real:
 			// Newest first: these stay as queued.
-		case s.rng.chance(0.03):
+		case !r.real && s.rng.chance(0.03):
 			batch.Queue(`UPDATE notification_logs SET status = 'skipped', attempt_count = 0, last_error = $2, dispatched_at = NULL WHERE id = $1`,
 				r.id, "el destinatario no está en la lista permitida de este entorno")
-		case s.rng.chance(0.025):
+		case !r.real && s.rng.chance(0.025):
 			batch.Queue(`UPDATE notification_logs SET status = 'failed', attempt_count = 5, last_error = $2, dispatched_at = NULL WHERE id = $1`,
 				r.id, pick(s.rng, sendErrors))
 		default:

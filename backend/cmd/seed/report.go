@@ -1,7 +1,6 @@
 package main
 
 import (
-	// "endosoflow/internal/dashboard"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,16 +12,16 @@ import (
 func (s *seeder) report(took time.Duration) {
 	fmt.Printf("\nSeed ready in %s. Every account uses the password %q.\n", took.Round(time.Second), s.opts.password)
 
-	fmt.Println("\nEmployees (sign in with DNI + password):")
+	fmt.Println("\nEmployees (sign in with document + password):")
 	for _, m := range s.team {
-		if !m.known {
-			continue
-		}
 		status := ""
+		if m.spec.real != nil {
+			status = "  (real data from the staff file)"
+		}
 		if m.leaveAt != nil {
 			status = "  (left the company: inactive)"
 		}
-		fmt.Printf("  %-32s DNI %s  %s%s\n", m.name, m.spec.doc, m.spec.role, status)
+		fmt.Printf("  %-32s %-3s %-12s %s%s\n", m.name, m.spec.documentType(), m.spec.doc, m.spec.role, status)
 	}
 
 	var active, pending []*client

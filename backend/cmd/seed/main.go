@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -52,6 +53,7 @@ type options struct {
 	password      string
 	vehiclesDir   string
 	avatarsDir    string
+	staffFile     string
 	requirePhotos bool
 	listImages    bool
 	yes           bool
@@ -73,6 +75,7 @@ func run() error {
 	flag.StringVar(&o.password, "password", defaultPassword, "password of every demo account")
 	flag.StringVar(&o.vehiclesDir, "vehicles", envOr("SEED_VEHICLES_DIR", "./cmd/seed/assets/vehicles"), "folder with the vehicle pictures: <model>/<color>/<viewpoint>.jpg")
 	flag.StringVar(&o.avatarsDir, "avatars", envOr("SEED_AVATARS_DIR", "./cmd/seed/assets/avatars"), "optional folder with employee photos named after the document number, e.g. 40123003.jpg")
+	flag.StringVar(&o.staffFile, "staff-file", envOr("SEED_STAFF_FILE", "./cmd/seed/assets/staff.local.json"), "optional JSON file with real people to create as admins (see assets/staff.example.json)")
 	flag.BoolVar(&o.requirePhotos, "require-photos", false, "fail when a color has no real main_view picture, instead of drawing a placeholder")
 	flag.BoolVar(&o.listImages, "list-images", false, "show where each vehicle picture goes and which exist, then exit")
 	flag.BoolVar(&o.yes, "yes", false, "confirm seeding a staging environment")
@@ -94,6 +97,10 @@ func run() error {
 	// Refuse production before anything else is read, so a wrong .env can never get further than this line.
 	if env := os.Getenv("ENV"); env == "production" || env == "prod" {
 		return fmt.Errorf("ENV is %s: demo data is never written there", env)
+	}
+	realStaff, err := loadStaffFile(o.staffFile)
+	if err != nil {
+		return err
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -132,7 +139,14 @@ func run() error {
 		return fmt.Errorf("the seed data is already in %s (%d seed employees): reset the database to seed again", target, existing)
 	}
 
+	if err := checkTaken(ctx, pool, realStaff); err != nil {
+		return err
+	}
+
 	fmt.Printf("Seeding %s (ENV=%s)\n  files: %s\n", target, cfg.Env, st.describe)
+	if len(realStaff) > 0 {
+		fmt.Printf("  staff file: %d real people from %s\n", len(realStaff), o.staffFile)
+	}
 	if len(lc.drawn) > 0 {
 		fmt.Printf("  pictures: %d of %d colors have no real photo yet and get a drawn placeholder (make seed ARGS=\"-list-images\")\n",
 			len(lc.drawn), countSpecColors(lc.spec))
@@ -143,7 +157,7 @@ func run() error {
 
 	s := newSeeder(ctx, pool, cfg, st, o)
 	began := time.Now()
-	if err := s.run(lc); err != nil {
+	if err := s.run(lc, realStaff); err != nil {
 		return err
 	}
 	s.report(time.Since(began))
@@ -200,16 +214,15 @@ func newStores(cfg config.Config) (stores, error) {
 
 // seeder holds everything one run needs.
 type seeder struct {
-	ctx        context.Context
-	pool       *pgxpool.Pool
-	opts       options
-	cfg        config.Config
-	rng        rnd
-	clk        *clock
-	now        time.Time // the real present: the story ends here
-	start      time.Time // where the story begins
-	limit      time.Time // the latest moment an event may be given
-	adminKnown bool
+	ctx   context.Context
+	pool  *pgxpool.Pool
+	opts  options
+	cfg   config.Config
+	rng   rnd
+	clk   *clock
+	now   time.Time // the real present: the story ends here
+	start time.Time // where the story begins
+	limit time.Time // the latest moment an event may be given
 
 	auth      *auth.Service
 	staff     *staff.Service
@@ -227,6 +240,9 @@ type seeder struct {
 	advisors []*member
 	clients  []*client
 	cars     []car
+
+	// realEmails are the addresses of the real people: their notifications must never be left to be sent.
+	realEmails map[string]bool
 
 	unique map[string]bool
 	seq    map[string]int
@@ -263,9 +279,10 @@ func newSeeder(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, st st
 		}),
 		tasks: tasks.NewService(tasks.Deps{DB: pool, Sales: gate, Documents: docs, Notifier: notifier, Logger: logger, Now: clk.Now}),
 		docs:  docs,
-		// dashboard: dashboard.NewService(dashboard.Deps{DB: pool, Logger: logger}),
-		unique: map[string]bool{},
-		seq:    map[string]int{},
+		// dashboard:  dashboard.NewService(dashboard.Deps{DB: pool, Logger: logger}),
+		unique:     map[string]bool{},
+		realEmails: map[string]bool{},
+		seq:        map[string]int{},
 	}
 }
 
@@ -292,12 +309,12 @@ func (s *seeder) next(kind string, from int) int {
 }
 
 // run is the whole story, in order.
-func (s *seeder) run(lc *loadedCatalog) error {
+func (s *seeder) run(lc *loadedCatalog, real []realPerson) error {
 	steps := []struct {
 		name string
 		fn   func() error
 	}{
-		{"team", s.seedTeam},
+		{"team", func() error { return s.seedTeam(real) }},
 		{"catalog", func() error { return s.seedCatalog(lc) }},
 		{"sales", s.seedSales},
 		{"sign-in activity", s.seedTraffic},
@@ -311,4 +328,32 @@ func (s *seeder) run(lc *loadedCatalog) error {
 		}
 	}
 	return nil
+}
+
+// checkTaken reports, before anything is written, any document number or email of the team that the database
+// already has (a real admin you created yourself, for instance), instead of failing half way through.
+func checkTaken(ctx context.Context, pool *pgxpool.Pool, real []realPerson) error {
+	var docs, mails []string
+	for _, spec := range append(append([]memberSpec{}, teamSpecs...), realSpecs(real)...) {
+		docs = append(docs, spec.doc)
+		mails = append(mails, strings.ToLower(spec.email()))
+	}
+	rows, err := pool.Query(ctx, `SELECT document_number, business_email FROM employees
+		WHERE document_number = ANY($1) OR lower(business_email) = ANY($2) ORDER BY document_number`, docs, mails)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var taken []string
+	for rows.Next() {
+		var doc, mail string
+		if err := rows.Scan(&doc, &mail); err != nil {
+			return err
+		}
+		taken = append(taken, doc+" ("+mail+")")
+	}
+	if len(taken) > 0 {
+		return fmt.Errorf("these employees already exist in the database: %s.\nReset the database, or take them out of the staff file", strings.Join(taken, ", "))
+	}
+	return rows.Err()
 }

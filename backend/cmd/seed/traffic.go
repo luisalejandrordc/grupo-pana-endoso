@@ -14,12 +14,7 @@ import (
 // document numbers, and a former employee trying to come back. Everything goes through the real login flow with
 // the simulated clock, so it lands in access_logs exactly as it would have.
 func (s *seeder) seedTraffic() error {
-	var people []*member
-	for _, m := range s.team {
-		if m.known {
-			people = append(people, m)
-		}
-	}
+	people := s.team
 	history := int(s.now.Sub(s.start).Hours()/24) + 1
 
 	type incident struct {
@@ -120,11 +115,11 @@ func (s *seeder) employeeSession(m *member, t time.Time, typo bool) error {
 	info := s.client(pick(s.rng, devices))
 	s.clk.t = t
 	if typo {
-		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: s.opts.password + "x"}, info)
+		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: s.opts.password + "x"}, info)
 		s.stats.failedLogins++
 		s.clk.t = t.Add(hours(s.rng.between(10, 40) / 3600))
 	}
-	session, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: s.opts.password, RememberMe: s.rng.chance(0.3)}, info)
+	session, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: s.opts.password, RememberMe: s.rng.chance(0.3)}, info)
 	if err != nil {
 		return err
 	}
@@ -146,16 +141,16 @@ func (s *seeder) lockout(m *member, t time.Time) error {
 	info := s.client(pick(s.rng, devices))
 	for i := 0; i < 5; i++ {
 		s.clk.t = t.Add(time.Duration(i) * 40 * time.Second)
-		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: "Clave-equivocada-" + s.rng.digits(2)}, info)
+		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: "Clave-equivocada-" + s.rng.digits(2)}, info)
 		s.stats.failedLogins++
 	}
 	for _, minutes := range []float64{4, 9} {
 		s.clk.t = t.Add(hours(minutes / 60))
-		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: s.opts.password}, info)
+		_, _ = s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: s.opts.password}, info)
 		s.stats.failedLogins++
 	}
 	s.clk.t = t.Add(hours(s.rng.between(18, 30) / 60))
-	if _, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: s.opts.password}, info); err != nil {
+	if _, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: s.opts.password}, info); err != nil {
 		return err
 	}
 	s.stats.logins++
@@ -171,7 +166,7 @@ func (s *seeder) passwordReset(m *member, t time.Time) error {
 	}
 	info := s.client(pick(s.rng, devices))
 	s.clk.t = t
-	if err := s.auth.ForgotPassword(s.ctx, "DNI", m.spec.doc, info); err != nil {
+	if err := s.auth.ForgotPassword(s.ctx, m.spec.documentType(), m.spec.doc, info); err != nil {
 		return err
 	}
 	s.clk.t = t.Add(2 * time.Minute)
@@ -193,7 +188,7 @@ func (s *seeder) passwordReset(m *member, t time.Time) error {
 		return err
 	}
 	s.clk.t = t.Add(12 * time.Minute)
-	if _, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: "DNI", DocumentNumber: m.spec.doc, Password: s.opts.password}, info); err != nil {
+	if _, err := s.auth.Login(s.ctx, auth.LoginRequest{DocumentType: m.spec.documentType(), DocumentNumber: m.spec.doc, Password: s.opts.password}, info); err != nil {
 		return err
 	}
 	s.stats.logins++

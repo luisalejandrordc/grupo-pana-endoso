@@ -72,22 +72,26 @@ func (s *seeder) activateCustomer(id uuid.UUID) error {
 	return err
 }
 
-func (s *seeder) seedTeam() error {
-	var existingAdmin uuid.UUID
-	err := s.pool.QueryRow(s.ctx, `SELECT id FROM employees
-		WHERE role = 'system_admin' AND is_active AND NOT is_system ORDER BY created_at LIMIT 1`).Scan(&existingAdmin)
-	haveAdmin := err == nil
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
+// systemActor is who creates the very first account: the system employee that every database starts with, the
+// same one the bootstrap command records as the creator. staff.Create only asks that the actor is an admin.
+var systemActor = auth.Actor{ID: auth.SystemActorID, Role: auth.RoleSystemAdmin}
 
-	for i, spec := range teamSpecs {
-		m := &member{spec: spec, name: spec.first + " " + spec.last, known: true}
+// seedTeam creates every employee, the generated ones and the real ones of the staff file, through the same
+// staff flow the application uses: create, receive the welcome link, activate, add a photo.
+func (s *seeder) seedTeam(real []realPerson) error {
+	specs := append(append([]memberSpec{}, teamSpecs...), realSpecs(real)...)
+	for i, spec := range specs {
+		m := &member{spec: spec, name: spec.first + " " + spec.last}
 		switch {
 		case spec.joinFrac > 0:
 			m.joinAt = s.start.Add(days(spec.joinFrac * float64(s.opts.days)))
+		case !spec.hireDate.IsZero() && spec.hireDate.After(s.start):
+			m.joinAt = spec.hireDate // hired inside the history: the account is created that day
 		default:
 			m.joinAt = s.start.Add(days(spec.joinOffset))
+		}
+		if m.joinAt.After(s.limit.Add(-72 * time.Hour)) {
+			m.joinAt = s.limit.Add(-72 * time.Hour)
 		}
 		if spec.leaveFrac > 0 {
 			leave := s.start.Add(days(spec.leaveFrac * float64(s.opts.days)))
@@ -96,59 +100,17 @@ func (s *seeder) seedTeam() error {
 		m.joinAt = s.rng.work(m.joinAt)
 		s.clk.t = m.joinAt
 
-		if spec.role == auth.RoleSystemAdmin && s.admin == nil {
-			if haveAdmin {
-				// The database already has its own admin: use it as the actor, keep its password out of the story.
-				m.id, m.known, m.name = existingAdmin, false, "administrador existente"
-				m.actor = auth.Actor{ID: existingAdmin, Role: auth.RoleSystemAdmin}
-				m.activeFrom = m.joinAt
-				s.admin = m
-				s.admins = append(s.admins, m)
-				s.logf("using the existing system admin as the acting administrator")
-				continue
-			}
-			link, err := auth.BootstrapAdmin(s.ctx, s.auth, auth.BootstrapAdminInput{
-				DocumentType: "DNI", DocumentNumber: spec.doc, FirstName: spec.first, LastName: spec.last,
-				Nationality: "Peruana", Gender: spec.gender, BusinessPhone: spec.phone(i), BusinessEmail: spec.email(),
-				Birthdate: time.Date(1984, 3, 12, 0, 0, 0, 0, time.UTC), HireDate: m.joinAt.In(lima).Truncate(24 * time.Hour),
-			})
-			if err != nil {
-				return err
-			}
-			if err := s.pool.QueryRow(s.ctx, `SELECT id FROM employees WHERE document_number = $1`, spec.doc).Scan(&m.id); err != nil {
-				return err
-			}
-			token, err := tokenFrom(link)
-			if err != nil {
-				return err
-			}
-			s.clk.t = m.joinAt.Add(hours(s.rng.between(1, 6)))
-			if _, err := s.auth.Activate(s.ctx, token, s.opts.password, s.client(pick(s.rng, devices))); err != nil {
-				return err
-			}
-			m.actor = auth.Actor{ID: m.id, Role: auth.RoleSystemAdmin}
-			m.activeFrom = s.clk.t
-			s.admin = m
-			s.admins = append(s.admins, m)
-			s.team = append(s.team, m)
-			s.stats.employees++
-			continue
+		creator := systemActor
+		if len(s.admins) > 0 {
+			creator = s.anyAdmin().actor
 		}
-
-		in := staff.CreateInput{
-			DocumentType: "DNI", DocumentNumber: spec.doc, FirstName: spec.first, LastName: spec.last, NameSource: "manual",
-			Nationality: "Peruana", Gender: spec.gender, BusinessPhone: spec.phone(i), BusinessEmail: spec.email(),
-			Birthdate: time.Date(1986+i%9, time.Month(1+i%12), 5+i, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
-			HireDate:  date(m.joinAt), Role: string(spec.role),
-		}
-		created, err := s.staff.Create(s.ctx, s.anyAdmin().actor, in)
+		created, err := s.staff.Create(s.ctx, creator, s.employeeInput(i, m))
 		if err != nil {
 			return fmt.Errorf("employee %s: %w", m.name, err)
 		}
 		m.id = created.Employee.ID
 		m.actor = auth.Actor{ID: m.id, Role: spec.role}
-		s.clk.t = m.joinAt.Add(hours(s.rng.between(2, 30)))
-		s.clk.t = s.rng.work(s.clk.t)
+		s.clk.t = s.rng.work(m.joinAt.Add(hours(s.rng.between(2, 30))))
 		if err := s.activateEmployee(m.id); err != nil {
 			return fmt.Errorf("activate %s: %w", m.name, err)
 		}
@@ -163,17 +125,52 @@ func (s *seeder) seedTeam() error {
 		switch spec.role {
 		case auth.RoleSystemAdmin:
 			s.admins = append(s.admins, m)
+			if s.admin == nil {
+				s.admin = m
+			}
 		case auth.RoleSalesManager:
 			s.manager = m
 		case auth.RoleSalesAdvisor:
 			s.advisors = append(s.advisors, m)
 		}
+		if spec.real != nil {
+			s.realEmails[strings.ToLower(spec.real.BusinessEmail)] = true
+			if spec.real.PersonalEmail != "" {
+				s.realEmails[strings.ToLower(spec.real.PersonalEmail)] = true
+			}
+		}
 	}
-	if s.admin != nil && haveAdmin {
-		s.team = append(s.team, s.admin)
-	}
-	s.logf("%d employees created and activated (%d admins, %d advisors)", s.stats.employees, len(s.admins), len(s.advisors))
+	s.logf("%d employees created and activated (%d admins, %d advisors; %d typed by hand)", s.stats.employees, len(s.admins), len(s.advisors), len(real))
 	return nil
+}
+
+// employeeInput is what the "new employee" form would send: typed data for the real people, invented data for
+// the generated ones.
+func (s *seeder) employeeInput(i int, m *member) staff.CreateInput {
+	spec := m.spec
+	if p := spec.real; p != nil {
+		in := staff.CreateInput{
+			DocumentType: p.DocumentType, DocumentNumber: p.DocumentNumber, FirstName: p.FirstName, LastName: p.LastName,
+			NameSource: "manual", Nationality: p.Nationality, Gender: p.Gender, Birthdate: p.Birthdate,
+			HireDate: p.HireDate, BusinessPhone: p.BusinessPhone, BusinessEmail: p.BusinessEmail, Role: p.Role,
+		}
+		if in.HireDate == "" {
+			in.HireDate = date(m.joinAt)
+		}
+		if p.PersonalPhone != "" {
+			in.PersonalPhone = &p.PersonalPhone
+		}
+		if p.PersonalEmail != "" {
+			in.PersonalEmail = &p.PersonalEmail
+		}
+		return in
+	}
+	return staff.CreateInput{
+		DocumentType: "DNI", DocumentNumber: spec.doc, FirstName: spec.first, LastName: spec.last, NameSource: "manual",
+		Nationality: "Peruana", Gender: spec.gender, BusinessPhone: spec.phone(i), BusinessEmail: spec.email(),
+		Birthdate: time.Date(1986+i%9, time.Month(1+i%12), 5+i%20, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
+		HireDate:  date(m.joinAt), Role: string(spec.role),
+	}
 }
 
 // setPhoto uploads a real photo when the avatars folder has one for this employee, and a drawn one otherwise.

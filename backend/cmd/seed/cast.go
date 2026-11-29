@@ -34,12 +34,14 @@ type memberSpec struct {
 	cancelBias float64
 	weight     float64 // share of the sales an advisor receives
 	photo      bool
+	// real is set for people typed by hand in the staff file; they keep exactly the data typed there.
+	real     *realPerson
+	hireDate time.Time
 }
 
 var teamSpecs = []memberSpec{
-	{role: auth.RoleSystemAdmin, first: "Luis Alejandro", last: "Rey de Castro", gender: "M", doc: "72313945", joinOffset: -15, photo: true},
-	// {role: auth.RoleSystemAdmin, first: "Maria Julia Armida", last: "Ahon Saenz", gender: "F", doc: "75069472", my_phone: "+51 978294064", my_email: "majuahsa@gmail.com", joinOffset: -15, photo: true},
 	{role: auth.RoleSystemAdmin, first: "Carla", last: "Mendoza Rivas", gender: "F", doc: "40123001", joinOffset: -10, photo: true},
+	{role: auth.RoleSystemAdmin, first: "Ricardo", last: "Montoya Beltrán", gender: "M", doc: "40123009", joinOffset: -9, photo: true},
 	{role: auth.RoleSalesManager, first: "Jorge", last: "Salas Prieto", gender: "M", doc: "40123002", joinOffset: -8, photo: true},
 	{role: auth.RoleSalesAdvisor, first: "Diego", last: "Ramírez Soto", gender: "M", doc: "40123003", joinOffset: -6, speed: 0.85, cancelBias: 0.8, weight: 1.2, photo: true},
 	{role: auth.RoleSalesAdvisor, first: "María Fernanda", last: "Torres Salazar", gender: "F", doc: "40123004", joinOffset: -6, speed: 1.0, cancelBias: 1.0, weight: 1.1, photo: true},
@@ -57,8 +59,6 @@ type member struct {
 	name    string
 	joinAt  time.Time
 	leaveAt *time.Time
-	// known is false for an admin that already existed in the database (its password is not ours).
-	known bool
 	// activeFrom is when the account is activated and can work.
 	activeFrom time.Time
 }
@@ -76,7 +76,17 @@ func fold(s string) string {
 	return strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ñ", "n", "Á", "A", "É", "E", "Í", "I", "Ó", "O", "Ú", "U", "Ñ", "N").Replace(s)
 }
 
+func (m memberSpec) documentType() string {
+	if m.real != nil {
+		return m.real.DocumentType
+	}
+	return "DNI"
+}
+
 func (m memberSpec) email() string {
+	if m.real != nil {
+		return m.real.BusinessEmail
+	}
 	first := strings.Fields(fold(m.first))[0]
 	last := strings.Fields(fold(m.last))[0]
 	return strings.ToLower(first + "." + last + "@" + employeeDomain)

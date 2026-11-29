@@ -20,6 +20,11 @@ tmp/
 backend/var/
 backend/media/
 
+# Seed: real people and their photos stay on this machine
+backend/cmd/seed/assets/staff.local.json
+backend/cmd/seed/assets/avatars/*
+!backend/cmd/seed/assets/avatars/README.md
+
 # Logs
 *.log
 npm-debug.log*
