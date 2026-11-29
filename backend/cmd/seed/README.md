@@ -41,12 +41,14 @@ approaching and stalled tasks come out of the SLA arithmetic and are not faked.
 ## Accounts
 
 Every account uses the password `Demo-12345!` (change it with `-password`). Employees sign in with their DNI,
-for example `40123001` (admin), `40123002` (manager), `40123003`…`40123007` (advisors). Customers sign in to the
+for example `40123001` and `40123009` (the two system admins), `40123002` (manager), `40123003`…`40123007`
+(advisors; `40123008` is the advisor who left, so his account is inactive). Customers sign in to the
 portal with their document type and number, for example `RUC 20601000011` (Embajada del Japón). The run prints
 the full list at the end.
 
-If the database already has a System Admin (from `make bootstrap-admin`), the seed uses that account as the
-acting administrator and does not create `40123001`.
+The first admin is created like `make bootstrap-admin` does and the second one by the first, through the normal
+staff flow. If the database already has a System Admin, the seed uses that account as the first admin (it does
+not create `40123001`, and its password stays yours) and still creates `40123009`.
 
 ## Files and R2
 

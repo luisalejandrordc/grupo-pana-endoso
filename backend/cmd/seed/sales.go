@@ -577,8 +577,11 @@ func (s *seeder) cancelActor(st *saleState, n int) auth.Actor {
 	case n <= 6:
 		return s.manager.actor
 	}
-	return s.admin.actor
+	return s.anyAdmin().actor
 }
+
+// anyAdmin picks one of the admins, so the audit trail shows both of them working.
+func (s *seeder) anyAdmin() *member { return s.admins[s.rng.IntN(len(s.admins))] }
 
 // cancelSale cancels and, when planned, brings the sale back a few days later. It reports whether the sale goes on.
 func (s *seeder) cancelSale(st *saleState, n int) (bool, error) {
@@ -597,7 +600,7 @@ func (s *seeder) cancelSale(st *saleState, n int) (bool, error) {
 	}
 	actor := s.manager.actor
 	if n > 6 {
-		actor = s.admin.actor
+		actor = s.anyAdmin().actor
 	}
 	if _, err := s.sales.Reopen(s.ctx, actor, st.sale.ID, pick(s.rng, cancelReopenReasons)); err != nil {
 		return false, fmt.Errorf("reopen sale: %w", err)

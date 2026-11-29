@@ -221,7 +221,8 @@ type seeder struct {
 	// dashboard *dashboard.Service
 
 	team     []*member
-	admin    *member
+	admin    *member   // the first admin: acts for the setup work
+	admins   []*member // every admin; the story picks among them
 	manager  *member
 	advisors []*member
 	clients  []*client

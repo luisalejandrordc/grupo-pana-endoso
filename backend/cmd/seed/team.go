@@ -96,13 +96,14 @@ func (s *seeder) seedTeam() error {
 		m.joinAt = s.rng.work(m.joinAt)
 		s.clk.t = m.joinAt
 
-		if spec.role == auth.RoleSystemAdmin {
+		if spec.role == auth.RoleSystemAdmin && s.admin == nil {
 			if haveAdmin {
 				// The database already has its own admin: use it as the actor, keep its password out of the story.
 				m.id, m.known, m.name = existingAdmin, false, "administrador existente"
 				m.actor = auth.Actor{ID: existingAdmin, Role: auth.RoleSystemAdmin}
 				m.activeFrom = m.joinAt
 				s.admin = m
+				s.admins = append(s.admins, m)
 				s.logf("using the existing system admin as the acting administrator")
 				continue
 			}
@@ -128,6 +129,7 @@ func (s *seeder) seedTeam() error {
 			m.actor = auth.Actor{ID: m.id, Role: auth.RoleSystemAdmin}
 			m.activeFrom = s.clk.t
 			s.admin = m
+			s.admins = append(s.admins, m)
 			s.team = append(s.team, m)
 			s.stats.employees++
 			continue
@@ -139,7 +141,7 @@ func (s *seeder) seedTeam() error {
 			Birthdate: time.Date(1986+i%9, time.Month(1+i%12), 5+i, 0, 0, 0, 0, time.UTC).Format("2006-01-02"),
 			HireDate:  date(m.joinAt), Role: string(spec.role),
 		}
-		created, err := s.staff.Create(s.ctx, s.admin.actor, in)
+		created, err := s.staff.Create(s.ctx, s.anyAdmin().actor, in)
 		if err != nil {
 			return fmt.Errorf("employee %s: %w", m.name, err)
 		}
@@ -159,6 +161,8 @@ func (s *seeder) seedTeam() error {
 		s.team = append(s.team, m)
 		s.stats.employees++
 		switch spec.role {
+		case auth.RoleSystemAdmin:
+			s.admins = append(s.admins, m)
 		case auth.RoleSalesManager:
 			s.manager = m
 		case auth.RoleSalesAdvisor:
@@ -168,7 +172,7 @@ func (s *seeder) seedTeam() error {
 	if s.admin != nil && haveAdmin {
 		s.team = append(s.team, s.admin)
 	}
-	s.logf("%d employees created and activated (%d advisors)", s.stats.employees, len(s.advisors))
+	s.logf("%d employees created and activated (%d admins, %d advisors)", s.stats.employees, len(s.admins), len(s.advisors))
 	return nil
 }
 
@@ -198,7 +202,7 @@ func (s *seeder) seedDepartures() error {
 			continue
 		}
 		s.clk.t = s.rng.work(m.leaveAt.Add(hours(s.rng.between(1, 5))))
-		if _, err := s.staff.Deactivate(s.ctx, s.admin.actor, m.id); err != nil {
+		if _, err := s.staff.Deactivate(s.ctx, s.anyAdmin().actor, m.id); err != nil {
 			return fmt.Errorf("deactivate %s: %w", m.name, err)
 		}
 		// A former employee tries their old account a couple of times (and is refused).

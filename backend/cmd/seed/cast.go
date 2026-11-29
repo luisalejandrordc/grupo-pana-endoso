@@ -37,6 +37,8 @@ type memberSpec struct {
 }
 
 var teamSpecs = []memberSpec{
+	{role: auth.RoleSystemAdmin, first: "Luis Alejandro", last: "Rey de Castro", gender: "M", doc: "72313945", joinOffset: -15, photo: true},
+	// {role: auth.RoleSystemAdmin, first: "Maria Julia Armida", last: "Ahon Saenz", gender: "F", doc: "75069472", my_phone: "+51 978294064", my_email: "majuahsa@gmail.com", joinOffset: -15, photo: true},
 	{role: auth.RoleSystemAdmin, first: "Carla", last: "Mendoza Rivas", gender: "F", doc: "40123001", joinOffset: -10, photo: true},
 	{role: auth.RoleSalesManager, first: "Jorge", last: "Salas Prieto", gender: "M", doc: "40123002", joinOffset: -8, photo: true},
 	{role: auth.RoleSalesAdvisor, first: "Diego", last: "Ramírez Soto", gender: "M", doc: "40123003", joinOffset: -6, speed: 0.85, cancelBias: 0.8, weight: 1.2, photo: true},
