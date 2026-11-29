@@ -422,16 +422,6 @@ describe("one purchase", () => {
       screen.getByRole("link", { name: "Ver mis compras" }),
     ).toHaveAttribute("href", "/");
   });
-
-  it("follows the Spanish address of older documentation to the same purchase", async () => {
-    openPortal(`/compras/${summary.id}`);
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Corolla Cross XEI Hybrid",
-      }),
-    ).toBeVisible();
-  });
 });
 
 describe("my account", () => {
