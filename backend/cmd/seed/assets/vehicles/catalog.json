@@ -1,0 +1,139 @@
+{
+  "models": [
+    {
+      "name": "Yaris",
+      "slug": "yaris",
+      "description": "Sedán compacto, económico y fácil de mantener.",
+      "categories": ["sedan"],
+      "versions": [
+        { "name": "1.3 GLi MT", "price": "17990" },
+        { "name": "1.5 Full CVT", "price": "21990" }
+      ],
+      "colors": [
+        { "name": "Blanco Súper", "slug": "blanco-super", "hex": "#f4f4f2" },
+        { "name": "Gris Metálico", "slug": "gris-metalico", "hex": "#8a8f98" },
+        { "name": "Rojo Intenso", "slug": "rojo-intenso", "hex": "#b5121b" }
+      ]
+    },
+    {
+      "name": "Raize",
+      "slug": "raize",
+      "description": "Hatchback urbano con perfil de SUV compacto.",
+      "categories": ["hatchback"],
+      "versions": [
+        { "name": "1.0T MT", "price": "17490" },
+        { "name": "1.0T CVT", "price": "19990" }
+      ],
+      "colors": [
+        {
+          "name": "Azul Eléctrico",
+          "slug": "azul-electrico",
+          "hex": "#235bc8"
+        },
+        { "name": "Blanco Perlado", "slug": "blanco-perlado", "hex": "#e9e7e0" }
+      ]
+    },
+    {
+      "name": "Corolla Cross",
+      "slug": "corolla-cross",
+      "description": "SUV familiar con versiones a gasolina e híbrida.",
+      "categories": ["familiar"],
+      "versions": [
+        { "name": "2.0 XEI CVT", "price": "31990" },
+        { "name": "2.0 SEG CVT", "price": "35990" },
+        { "name": "1.8 SEG HEV", "price": "39990" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#e9e7e0"
+        },
+        { "name": "Gris Oscuro", "slug": "gris-oscuro", "hex": "#4a4d54" },
+        { "name": "Rojo Intenso", "slug": "rojo-intenso", "hex": "#b5121b" }
+      ]
+    },
+    {
+      "name": "RAV4",
+      "slug": "rav4",
+      "description": "SUV mediana con tracción integral disponible.",
+      "categories": ["familiar"],
+      "versions": [
+        { "name": "2.0 GX CVT", "price": "36900" },
+        { "name": "2.5 Hybrid AWD", "price": "48900" }
+      ],
+      "colors": [
+        { "name": "Plata", "slug": "plata", "hex": "#b7bbc2" },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#1f2125" }
+      ]
+    },
+    {
+      "name": "Fortuner",
+      "slug": "fortuner",
+      "description": "SUV de siete asientos sobre chasis de camioneta.",
+      "categories": ["camioneta", "familiar"],
+      "versions": [
+        { "name": "2.7 4×2 AT", "price": "45990" },
+        { "name": "2.8 SRV 4×4 AT", "price": "57990" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#e9e7e0"
+        },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#1f2125" },
+        { "name": "Bronce", "slug": "bronce", "hex": "#7a5c3e" }
+      ]
+    },
+    {
+      "name": "Hilux",
+      "slug": "hilux",
+      "description": "Pickup de trabajo y de uso diario.",
+      "categories": ["camioneta"],
+      "versions": [
+        { "name": "2.4 SR 4×2 MT", "price": "36990" },
+        { "name": "2.8 SRV 4×4 AT", "price": "49990" },
+        { "name": "2.8 SRX 4×4 AT", "price": "54990" }
+      ],
+      "colors": [
+        { "name": "Blanco Súper", "slug": "blanco-super", "hex": "#f4f4f2" },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#1f2125" },
+        { "name": "Plata", "slug": "plata", "hex": "#b7bbc2" },
+        { "name": "Gris Metálico", "slug": "gris-metalico", "hex": "#8a8f98" }
+      ]
+    },
+    {
+      "name": "Land Cruiser Prado",
+      "slug": "land-cruiser-prado",
+      "description": "SUV de lujo con tracción integral permanente.",
+      "categories": ["familiar", "camioneta"],
+      "versions": [
+        { "name": "2.8 TX AT", "price": "78900" },
+        { "name": "2.8 VX AT", "price": "89900" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#e9e7e0"
+        },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#1f2125" }
+      ]
+    },
+    {
+      "name": "Hiace",
+      "slug": "hiace",
+      "description": "Van para transporte de personal y de carga.",
+      "categories": ["comercial"],
+      "versions": [
+        { "name": "Furgón 2.8", "price": "41500" },
+        { "name": "Wagon 15 asientos", "price": "49800" }
+      ],
+      "colors": [
+        { "name": "Blanco Súper", "slug": "blanco-super", "hex": "#f4f4f2" },
+        { "name": "Plata", "slug": "plata", "hex": "#b7bbc2" }
+      ]
+    }
+  ]
+}
