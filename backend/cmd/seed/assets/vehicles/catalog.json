@@ -1,0 +1,193 @@
+{
+  "models": [
+    {
+      "name": "Yaris",
+      "slug": "yaris",
+      "description": "Vehículo compacto, moderno y económico, ideal para movilizarse por la ciudad con comodidad y eficiencia.",
+      "categories": ["sedan"],
+      "versions": [
+        { "name": "1.3 MT", "price": "18060" },
+        { "name": "GLI 1.3 MT", "price": "19810" }
+      ],
+      "colors": [
+        { "name": "Blanco", "slug": "blanco", "hex": "#ECF0F3" },
+        {
+          "name": "Plata Metálico",
+          "slug": "plata-metalico",
+          "hex": "#C2C2C2"
+        },
+        {
+          "name": "Rojo Mica Metálico",
+          "slug": "rojo-mica-metalico",
+          "hex": "#800000"
+        }
+      ]
+    },
+    {
+      "name": "Raize",
+      "slug": "raize",
+      "description": "SUV compacto, juvenil y versátil, que combina diseño moderno, tecnología y eficiencia.",
+      "categories": ["familiar", "camioneta"],
+      "versions": [
+        { "name": "1.2 MID MT", "price": "18620" },
+        { "name": "1.2 MID CVT", "price": "19660" }
+      ],
+      "colors": [
+        {
+          "name": "Turquesa",
+          "slug": "turquesa",
+          "hex": "#02B8D0"
+        },
+        { "name": "Blanco", "slug": "blanco", "hex": "#EFF1F3" }
+      ]
+    },
+    {
+      "name": "Corolla",
+      "slug": "corolla",
+      "description": "Sedán moderno y elegante que combina confort, tecnología, seguridad y eficiencia para cada viaje.",
+      "categories": ["sedan"],
+      "versions": [
+        { "name": "2.0 XLI CVT", "price": "26690" },
+        { "name": "HV 1.8 XEI CVT", "price": "32890" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#D4D3D0"
+        },
+        {
+          "name": "Gris Celestial Metálico",
+          "slug": "gris-celestial-metalico",
+          "hex": "#6D7A87"
+        }
+      ]
+    },
+    {
+      "name": "Corolla Cross",
+      "slug": "corolla-cross",
+      "description": "SUV elegante y espaciosa que ofrece confort, seguridad y versatilidad para toda la familia.",
+      "categories": ["familiar", "camioneta"],
+      "versions": [
+        { "name": "2.0 CVT", "price": "27590" },
+        { "name": "HV 1.8 FULL CVT", "price": "31790" },
+        { "name": "HV 1.8 PREMIUM CVT", "price": "37290" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#D4D3D0"
+        },
+        {
+          "name": "Gris Oscuro Metálico",
+          "slug": "gris-oscuro-metalico",
+          "hex": "#3A3B3F"
+        },
+        {
+          "name": "Rojo Mica Metálico",
+          "slug": "rojo-mica-metalico",
+          "hex": "#800000"
+        }
+      ]
+    },
+    {
+      "name": "RAV4",
+      "slug": "rav4",
+      "description": "SUV potente y sofisticada, ideal para quienes buscan comodidad, tecnología y aventura.",
+      "categories": ["familiar", "camioneta"],
+      "versions": [
+        { "name": "2.0 4X2 FULL CVT", "price": "37290" },
+        { "name": "HYBRID 2.5 FULL D-LUX 4X2 CVT", "price": "48900" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco Perlado",
+          "slug": "blanco-perlado",
+          "hex": "#CDCDCB"
+        },
+        { "name": "Azul Grafito", "slug": "azul-grafito", "hex": "#2C4047" }
+      ]
+    },
+    {
+      "name": "Fortuner",
+      "slug": "fortuner",
+      "description": "SUV robusta y espaciosa, diseñada para brindar potencia, resistencia y confort en todo tipo de caminos.",
+      "categories": ["familiar", "camioneta"],
+      "versions": [
+        { "name": "2.7 CITY 4X2 AT", "price": "50990" },
+        { "name": "2.8 ADVENTURE 4X4 MT", "price": "61690" }
+      ],
+      "colors": [
+        {
+          "name": "Blanco",
+          "slug": "blanco",
+          "hex": "#ECF0F3"
+        },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#151717" },
+        {
+          "name": "Marrón Metalizado",
+          "slug": "marron-metalizado",
+          "hex": "#493E3E"
+        }
+      ]
+    },
+    {
+      "name": "Hilux",
+      "slug": "hilux",
+      "description": "Pickup resistente y confiable, ideal para el trabajo y la aventura gracias a su potencia y durabilidad.",
+      "categories": ["comercial", "camioneta"],
+      "versions": [
+        { "name": "4X2 D/C 2GD MT SR", "price": "34490" },
+        { "name": "4X4 D/C 2GD MT SR", "price": "41290" },
+        { "name": "4X4 D/C 1GD AT SRV", "price": "56990" }
+      ],
+      "colors": [
+        { "name": "Blanco", "slug": "blanco", "hex": "#ECF0F3" },
+        {
+          "name": "Plata Metálico",
+          "slug": "plata-metalico",
+          "hex": "#C2C8CA"
+        },
+        { "name": "Negro Mica", "slug": "negro-mica", "hex": "#151717" },
+        { "name": "Rojo Metálico", "slug": "rojo-metalico", "hex": "#AC1F22" }
+      ]
+    },
+    {
+      "name": "Agya",
+      "slug": "agya",
+      "description": "Vehículo compacto, económico y práctico, ideal para la ciudad por su eficiencia y facilidad de conducción.",
+      "categories": ["hatchback", "comercial"],
+      "versions": [
+        { "name": "1.2 MT", "price": "14070" },
+        { "name": "1.2 CVT", "price": "15200" }
+      ],
+      "colors": [
+        {
+          "name": "Gris Oscuro Metálico",
+          "slug": "gris-oscuro-metalico",
+          "hex": "#3A3B3F"
+        },
+        {
+          "name": "Anaranjado Metálico",
+          "slug": "anaranjado-metalico",
+          "hex": "#FA573C"
+        }
+      ]
+    },
+    {
+      "name": "Hiace",
+      "slug": "hiace",
+      "description": "Van espaciosa, resistente y versátil, ideal para el transporte de pasajeros o carga con comodidad y confiabilidad.",
+      "categories": ["comercial"],
+      "versions": [
+        { "name": "COMMUTER 1GD DX MT (LOW ROOF)", "price": "39790" },
+        { "name": "COMMUTER 1GD DX MT (HIGH ROOF)", "price": "51790" }
+      ],
+      "colors": [
+        { "name": "Blanco", "slug": "blanco", "hex": "#FEFBF3" },
+        { "name": "Plata Metálico", "slug": "plata-metalico", "hex": "#CCD3D6" }
+      ]
+    }
+  ]
+}

@@ -1,39 +1,62 @@
-// Command seed fills a development database with realistic data: employees of every role, customers, a vehicle
-// catalog with images, and sales at every stage (just created, in progress, late, completed, cancelled). It drives
-// the real services, so what it creates is exactly what the application would have created.
+// Command seed fills a development (or staging) database with a believable history, so every screen of the
+// application has something to show, the BI dashboard above all.
 //
-// It refuses to run outside local or test environments, and when the data is already there.
+// It does not insert rows behind the application's back: it drives the same services the API uses (staff,
+// customers, catalog, sales, tasks, documents, auth), so the rules, the audit trail, the snapshots and the files
+// are the real ones. What makes the history believable is a simulated clock: the services are given a clock that
+// the seed moves through the story of every sale, so tasks start, wait, finish on time or late, and get reopened,
+// cancelled or reassigned at moments in the past. Sales begin up to -days ago, and whatever has not finished by
+// today is left in progress, late, approaching its deadline or stalled, just as it would be.
 //
-//	ENV=local DATABASE_URL=... go run ./cmd/seed
+// Files go where the application keeps them: catalog pictures to the public bucket, sale documents to the
+// private one, employee photos to the avatars one. With R2 configured they go to Cloudflare R2; without it, to
+// the local media folder. Vehicle pictures are read from a folder you fill with real photos (see -list-images).
+//
+//	make seed                              # uses backend/.env
+//	make seed ARGS="-list-images"          # shows where each vehicle picture goes
+//	make seed ARGS="-sales 120 -days 300"  # a bigger history
+//
+// It refuses to run against production, and a second run is refused because the demo accounts already exist.
 package main
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"endosoflow/internal/adapters/storage"
 	"endosoflow/internal/auth"
+	"endosoflow/internal/catalog"
+	"endosoflow/internal/customers"
 	"endosoflow/internal/documents"
-	"endosoflow/internal/notifications"
-	"endosoflow/internal/platform/ids"
+	"endosoflow/internal/platform/config"
+	"endosoflow/internal/platform/database"
 	"endosoflow/internal/sales"
+	"endosoflow/internal/staff"
 	"endosoflow/internal/tasks"
+	"flag"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
 	"log/slog"
-	"math/rand/v2"
+	"net/url"
 	"os"
-	"strings"
+	"os/signal"
+	"syscall"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const password = "Demo-12345!"
+const defaultPassword = "Demo-12345!"
+
+type options struct {
+	sales         int
+	days          int
+	seed          uint64
+	password      string
+	vehiclesDir   string
+	avatarsDir    string
+	requirePhotos bool
+	listImages    bool
+	yes           bool
+	pending       int
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -43,433 +66,247 @@ func main() {
 }
 
 func run() error {
-	env := os.Getenv("ENV")
-	if env != "local" && env != "test" {
-		return fmt.Errorf("refusing to seed: ENV is %q, it must be local or test", env)
+	var o options
+	flag.IntVar(&o.sales, "sales", 72, "how many sales to create")
+	flag.IntVar(&o.days, "days", 210, "how many days of history to simulate (the dashboard keeps up to three years)")
+	flag.Uint64Var(&o.seed, "seed", 7, "seed of the random values, so two runs tell the same story")
+	flag.StringVar(&o.password, "password", defaultPassword, "password of every demo account")
+	flag.StringVar(&o.vehiclesDir, "vehicles", envOr("SEED_VEHICLES_DIR", "./cmd/seed/assets/vehicles"), "folder with the vehicle pictures: <model>/<color>/<viewpoint>.jpg")
+	flag.StringVar(&o.avatarsDir, "avatars", envOr("SEED_AVATARS_DIR", "./cmd/seed/assets/avatars"), "optional folder with employee photos named after the document number, e.g. 40123003.jpg")
+	flag.BoolVar(&o.requirePhotos, "require-photos", false, "fail when a color has no real main_view picture, instead of drawing a placeholder")
+	flag.BoolVar(&o.listImages, "list-images", false, "show where each vehicle picture goes and which exist, then exit")
+	flag.BoolVar(&o.yes, "yes", false, "confirm seeding a staging environment")
+	flag.IntVar(&o.pending, "pending", 0, "leave this many of the newest notifications pending (a running API would try to send them)")
+	flag.Parse()
+
+	if o.sales < 1 || o.days < 30 {
+		return fmt.Errorf("-sales must be at least 1 and -days at least 30")
 	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if o.listImages {
+		return printImagePlan(o.vehiclesDir, o.requirePhotos)
+	}
+	// Check every picture before touching anything.
+	lc, err := loadCatalog(o.vehiclesDir, o.requirePhotos)
+	if err != nil {
+		return err
+	}
+
+	// Refuse production before anything else is read, so a wrong .env can never get further than this line.
+	if env := os.Getenv("ENV"); env == "production" || env == "prod" {
+		return fmt.Errorf("ENV is %s: demo data is never written there", env)
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	switch cfg.Env {
+	case "production":
+		return fmt.Errorf("ENV is production: demo data is never written there")
+	case "staging":
+		if !o.yes {
+			return fmt.Errorf("ENV is staging: run again with -yes to confirm that this environment may receive demo data")
+		}
+	}
+	st, err := newStores(cfg)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	pool, err := database.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
+	target := cfg.DatabaseURL
+	if u, err := url.Parse(cfg.DatabaseURL); err == nil {
+		target = u.Host + u.Path
+	}
 	var existing int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM employees WHERE business_email LIKE '%@seed.grupopana.pe'`).Scan(&existing); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM employees WHERE business_email LIKE '%@' || $1`, employeeDomain).Scan(&existing); err != nil {
 		return err
 	}
 	if existing > 0 {
-		return fmt.Errorf("the seed data is already there (%d employees); reset the database to seed again", existing)
+		return fmt.Errorf("the seed data is already in %s (%d seed employees): reset the database to seed again", target, existing)
 	}
 
-	mediaDir := os.Getenv("LOCAL_MEDIA_DIR")
-	if mediaDir == "" {
-		mediaDir = "./media"
+	fmt.Printf("Seeding %s (ENV=%s)\n  files: %s\n", target, cfg.Env, st.describe)
+	if len(lc.drawn) > 0 {
+		fmt.Printf("  pictures: %d of %d colors have no real photo yet and get a drawn placeholder (make seed ARGS=\"-list-images\")\n",
+			len(lc.drawn), countSpecColors(lc.spec))
 	}
-	mediaURL := os.Getenv("MEDIA_BASE_URL")
-	if mediaURL == "" {
-		mediaURL = "http://localhost:8080/media"
+	for _, w := range lc.warnings {
+		fmt.Println("  warning:", w)
 	}
-	store := storage.NewLocal(mediaDir, mediaURL)
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	s := &seeder{ctx: ctx, pool: pool, store: store}
-	docs := documents.NewService(documents.Deps{DB: pool, Store: store, Sales: sales.Gate{}, Logger: logger})
-	s.docs = docs
-	ntsWr := notifications.Writer{}
-	s.sales = sales.NewService(sales.Deps{DB: pool, Images: store, Documents: docs, DocumentStore: store, Notifier: ntsWr, Logger: logger})
-	s.tasks = tasks.NewService(tasks.Deps{DB: pool, Sales: sales.Gate{}, Documents: docs, Notifier: ntsWr, Logger: logger})
 
-	if err := s.people(); err != nil {
-		return fmt.Errorf("people: %w", err)
+	s := newSeeder(ctx, pool, cfg, st, o)
+	began := time.Now()
+	if err := s.run(lc); err != nil {
+		return err
 	}
-	if err := s.catalog(); err != nil {
-		return fmt.Errorf("catalog: %w", err)
-	}
-	if err := s.operations(); err != nil {
-		return fmt.Errorf("sales: %w", err)
-	}
-	fmt.Printf("Seed ready. Sign in with a document number and the password %q:\n", password)
-	for _, p := range s.staff {
-		fmt.Printf("  %-26s DNI %s  (%s)\n", p.name, p.doc, p.role)
-	}
+	s.report(time.Since(began))
 	return nil
 }
 
-type person struct {
-	id         uuid.UUID
-	doc, name  string
-	role       auth.Role
-	first, end string
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
 }
 
-type vehicle struct{ model, version, color uuid.UUID }
+func countSpecColors(spec catalogSpec) (n int) {
+	for _, m := range spec.Models {
+		n += len(m.Colors)
+	}
+	return
+}
 
+// stores are the three buckets of the application, built exactly like the API builds them.
+type stores struct {
+	catalog, documents, avatars storage.Store
+	describe                    string
+}
+
+func newStores(cfg config.Config) (stores, error) {
+	switch {
+	case cfg.R2Configured():
+		return stores{
+			catalog: storage.NewR2(storage.R2Config{
+				AccountID: cfg.R2AccountID, Bucket: cfg.R2CatalogBucket,
+				AccessKeyID: cfg.R2CatalogAccessKeyID, SecretAccessKey: cfg.R2CatalogSecretAccessKey, PublicBaseURL: cfg.R2CatalogPublicBaseURL,
+			}),
+			documents: storage.NewR2(storage.R2Config{
+				AccountID: cfg.R2AccountID, Bucket: cfg.R2DocumentsBucket,
+				AccessKeyID: cfg.R2DocumentsAccessKeyID, SecretAccessKey: cfg.R2DocumentsSecretAccessKey,
+			}),
+			avatars: storage.NewR2(storage.R2Config{
+				AccountID: cfg.R2AccountID, Bucket: cfg.R2AvatarsBucket,
+				AccessKeyID: cfg.R2AvatarsAccessKeyID, SecretAccessKey: cfg.R2AvatarsSecretAccessKey,
+			}),
+			describe: fmt.Sprintf("Cloudflare R2 (catalog %q, documents %q, avatars %q)", cfg.R2CatalogBucket, cfg.R2DocumentsBucket, cfg.R2AvatarsBucket),
+		}, nil
+	case cfg.Env == "local" || cfg.Env == "test":
+		local := storage.NewLocal(cfg.LocalMediaDir, cfg.MediaBaseURL)
+		return stores{
+			catalog: local, documents: local, avatars: local,
+			describe: fmt.Sprintf("local folder %s (R2 is not configured; the API serves it at /media)", cfg.LocalMediaDir),
+		}, nil
+	}
+	return stores{}, fmt.Errorf("no file storage is configured for ENV=%s: set the R2_* variables", cfg.Env)
+}
+
+// seeder holds everything one run needs.
 type seeder struct {
-	ctx      context.Context
-	pool     *pgxpool.Pool
-	store    storage.Store
-	sales    *sales.Service
-	tasks    *tasks.Service
-	docs     *documents.Service
-	staff    []person
-	admin    person
-	manager  person
-	advisors []person
-	cars     []vehicle
-	clients  []uuid.UUID
-}
+	ctx        context.Context
+	pool       *pgxpool.Pool
+	opts       options
+	cfg        config.Config
+	rng        rnd
+	clk        *clock
+	now        time.Time // the real present: the story ends here
+	start      time.Time // where the story begins
+	limit      time.Time // the latest moment an event may be given
+	adminKnown bool
 
-func (s *seeder) exec(sql string, args ...any) error {
-	_, err := s.pool.Exec(s.ctx, sql, args...)
-	return err
-}
+	auth      *auth.Service
+	staff     *staff.Service
+	customers *customers.Service
+	catalog   *catalog.Service
+	sales     *sales.Service
+	tasks     *tasks.Service
+	docs      *documents.Service
+	// dashboard *dashboard.Service
 
-func (s *seeder) people() error {
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		return err
+	team     []*member
+	admin    *member
+	manager  *member
+	advisors []*member
+	clients  []*client
+	cars     []car
+
+	unique map[string]bool
+	seq    map[string]int
+
+	stats struct {
+		employees, customers, activated, models, sales, completed, cancelled, reopenedSales int
+		tasks, documents, logins, failedLogins, lockouts, resets, customerLogins            int
+		notifications                                                                       int
 	}
-	specs := []struct {
-		first, last, doc string
-		role             auth.Role
+}
+
+func newSeeder(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, st stores, o options) *seeder {
+	now := time.Now().UTC().Truncate(time.Second)
+	clk := &clock{t: now}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	notifier := stamped{clk: clk}
+	gate := sales.Gate{}
+
+	authSvc := auth.NewService(auth.Deps{
+		DB: pool, JWTSecret: cfg.JWTSecret, AppBaseURL: cfg.AppBaseURL,
+		PortalBaseURL: cfg.PortalBaseURL, Notifier: notifier, Logger: logger, Now: clk.Now,
+	})
+	docs := documents.NewService(documents.Deps{DB: pool, Store: st.documents, Sales: gate, Logger: logger, Now: clk.Now})
+	return &seeder{
+		ctx: ctx, pool: pool, opts: o, cfg: cfg, rng: newRnd(o.seed), clk: clk, now: now,
+		start: now.Add(-days(float64(o.days))), limit: now.Add(-30 * time.Minute),
+		auth:      authSvc,
+		staff:     staff.NewService(staff.Deps{DB: pool, Activation: authSvc, Access: authSvc, Avatars: st.avatars, Logger: logger, Now: clk.Now}),
+		customers: customers.NewService(customers.Deps{DB: pool, Activation: authSvc, Access: authSvc, Logger: logger, Now: clk.Now}),
+		catalog:   catalog.NewService(catalog.Deps{DB: pool, Store: st.catalog, Logger: logger, Now: clk.Now}),
+		sales: sales.NewService(sales.Deps{
+			DB: pool, Images: st.catalog, Documents: docs, DocumentStore: st.documents,
+			Notifier: notifier, Logger: logger, Now: clk.Now,
+		}),
+		tasks: tasks.NewService(tasks.Deps{DB: pool, Sales: gate, Documents: docs, Notifier: notifier, Logger: logger, Now: clk.Now}),
+		docs:  docs,
+		// dashboard: dashboard.NewService(dashboard.Deps{DB: pool, Logger: logger}),
+		unique: map[string]bool{},
+		seq:    map[string]int{},
+	}
+}
+
+func (s *seeder) logf(format string, args ...any) { fmt.Printf("  "+format+"\n", args...) }
+
+// fresh returns a value made by gen that has not been used before under this kind (identifiers that the
+// application requires to be unique: VINs, plates, operation numbers...).
+func (s *seeder) fresh(kind string, gen func() string) string {
+	for {
+		v := gen()
+		if k := kind + "|" + v; !s.unique[k] {
+			s.unique[k] = true
+			return v
+		}
+	}
+}
+
+func (s *seeder) next(kind string, from int) int {
+	if s.seq[kind] == 0 {
+		s.seq[kind] = from
+	}
+	s.seq[kind] += 1 + s.rng.IntN(3)
+	return s.seq[kind]
+}
+
+// run is the whole story, in order.
+func (s *seeder) run(lc *loadedCatalog) error {
+	steps := []struct {
+		name string
+		fn   func() error
 	}{
-		{"Carla", "Mendoza Rivas", "40123001", auth.RoleSystemAdmin},
-		{"Jorge", "Salas Prieto", "40123002", auth.RoleSalesManager},
-		{"Diego", "Ramírez Soto", "40123003", auth.RoleSalesAdvisor},
-		{"María Fernanda", "Torres Salazar", "40123004", auth.RoleSalesAdvisor},
-		{"Valeria", "Cáceres Núñez", "40123005", auth.RoleSalesAdvisor},
+		{"team", s.seedTeam},
+		{"catalog", func() error { return s.seedCatalog(lc) }},
+		{"sales", s.seedSales},
+		{"sign-in activity", s.seedTraffic},
+		{"departures", s.seedDepartures},
+		{"notification outcomes", s.finishNotifications},
 	}
-	for i, sp := range specs {
-		id := ids.New()
-		email := strings.ToLower(strings.Split(sp.first, " ")[0]) + "." + strings.ToLower(strings.Split(sp.last, " ")[0]) + "@seed.grupopana.pe"
-		email = strings.NewReplacer("í", "i", "é", "e", "á", "a", "ó", "o", "ú", "u").Replace(email)
-		if err := s.exec(`INSERT INTO employees (id, document_type, document_number, first_name, last_name, nationality, gender, birthdate,
-				hire_date, business_phone, business_email, role, password_hash, activated_at, created_by)
-			VALUES ($1, 'DNI', $2, $3, $4, 'Peruana', $5, DATE '1990-01-01', DATE '2021-03-01', $6, $7, $8::text::employee_role, $9, now(), $10)`,
-			id, sp.doc, sp.first, sp.last, map[bool]string{true: "F", false: "M"}[sp.first == "Carla" || sp.first == "María Fernanda" || sp.first == "Valeria"],
-			fmt.Sprintf("+51 99%07d", 1000100+i), email, string(sp.role), hash, auth.SystemActorID); err != nil {
-			return err
-		}
-		p := person{id: id, doc: sp.doc, name: sp.first + " " + sp.last, role: sp.role}
-		s.staff = append(s.staff, p)
-		switch sp.role {
-		case auth.RoleSystemAdmin:
-			s.admin = p
-		case auth.RoleSalesManager:
-			s.manager = p
-		default:
-			s.advisors = append(s.advisors, p)
-		}
-	}
-	// One advisor has a profile picture, so the interface can be seen both ways.
-	key := "employees/" + s.advisors[0].id.String() + "/seed.png"
-	data := avatar(color.RGBA{0xc9, 0x0e, 0x16, 255})
-	if err := s.store.Put(s.ctx, key, "image/png", data); err != nil {
-		return err
-	}
-	if err := s.exec(`UPDATE employees SET profile_picture_key = $2, profile_picture_mime = 'image/png', profile_picture_size = $3 WHERE id = $1`,
-		s.advisors[0].id, key, len(data)); err != nil {
-		return err
-	}
-
-	customers := []struct {
-		kind, docType, doc, first, last, legal, nationality string
-	}{
-		{"diplomatico", "DNI", "07123401", "Carlos Alberto", "Mendoza Ruiz", "", "Peruana"},
-		{"diplomatico", "CE", "001234567", "Lucía Fernanda", "Rojas Díaz", "", "Colombiana"},
-		{"diplomatico", "PAS", "P7654321", "Hiroshi", "Tanaka Mori", "", "Japonesa"},
-		{"embajada", "RUC", "20549876123", "", "", "Embajada de Canadá", "Canadiense"},
-		{"organismo_internacional", "RUC", "20100123456", "", "", "Organización Internacional del Café", "Peruana"},
-	}
-	for i, c := range customers {
-		id := ids.New()
-		email := fmt.Sprintf("cliente%d@seed.example.org", i+1)
-		if c.legal == "" {
-			err = s.exec(`INSERT INTO customers (id, customer_type, document_type, document_number, first_name, last_name, gender, nationality, phone, email, created_by)
-				VALUES ($1, $2::text::customer_type, $3::text::customer_document_type, $4, $5, $6, 'M', $7, '+51 987 654 3' || $8, $9, $10)`,
-				id, c.kind, c.docType, c.doc, c.first, c.last, c.nationality, fmt.Sprint(10+i), email, s.manager.id)
-		} else {
-			err = s.exec(`INSERT INTO customers (id, customer_type, document_type, document_number, legal_name, nationality, phone, email,
-					contact_first_name, contact_last_name, contact_job_title, created_by)
-				VALUES ($1, $2::text::customer_type, 'RUC', $3, $4, $5, '+51 1 444 00' || $6, $7, 'Marta', 'Ibáñez', 'Agregada administrativa', $8)`,
-				id, c.kind, c.doc, c.legal, c.nationality, fmt.Sprint(10+i), email, s.manager.id)
-		}
-		if err != nil {
-			return err
-		}
-		s.clients = append(s.clients, id)
-	}
-	return nil
-}
-
-// avatar draws a simple round-cornered picture, enough to see how pictures are shown.
-func avatar(c color.RGBA) []byte {
-	img := image.NewRGBA(image.Rect(0, 0, 200, 200))
-	draw.Draw(img, img.Bounds(), &image.Uniform{c}, image.Point{}, draw.Src)
-	for y := 0; y < 200; y++ {
-		for x := 0; x < 200; x++ {
-			dx, dy := float64(x-100), float64(y-78)
-			head := dx*dx+dy*dy < 38*38
-			bx, by := float64(x-100), float64(y-190)
-			body := bx*bx/(80*80)+by*by/(78*78) < 1
-			if head || body {
-				img.Set(x, y, color.RGBA{255, 255, 255, 235})
-			}
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
-}
-
-// carImage draws a flat side view of a car in the given color: a stand-in for a catalog photograph.
-func carImage(c color.RGBA) []byte {
-	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
-	draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{0xee, 0xef, 0xf1, 255}}, image.Point{}, draw.Src)
-	fill := func(x0, y0, x1, y1 int, col color.RGBA) {
-		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{col}, image.Point{}, draw.Src)
-	}
-	dark := color.RGBA{0x24, 0x26, 0x2b, 255}
-	fill(70, 230, 570, 300, c)  // body
-	fill(190, 160, 450, 232, c) // cabin
-	fill(210, 175, 310, 228, color.RGBA{0xcf, 0xe3, 0xf0, 255})
-	fill(322, 175, 432, 228, color.RGBA{0xcf, 0xe3, 0xf0, 255})
-	fill(60, 292, 580, 304, dark) // sill
-	for _, cx := range []int{170, 470} {
-		for y := 270; y < 350; y++ {
-			for x := cx - 40; x < cx+40; x++ {
-				dx, dy := float64(x-cx), float64(y-310)
-				switch {
-				case dx*dx+dy*dy < 26*26:
-					img.Set(x, y, color.RGBA{0xc9, 0xcc, 0xd2, 255})
-				case dx*dx+dy*dy < 40*40:
-					img.Set(x, y, dark)
-				}
-			}
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
-}
-
-func (s *seeder) catalog() error {
-	type model struct {
-		name, category string
-		versions       map[string]int
-		colors         map[string]color.RGBA
-	}
-	models := []model{
-		{"Yaris", "sedan", map[string]int{"1.5 Full CVT": 21990, "1.3 GLi MT": 17990}, map[string]color.RGBA{"Blanco Súper": {0xf4, 0xf4, 0xf2, 255}, "Gris Metálico": {0x8a, 0x8f, 0x98, 255}}},
-		{"Corolla Cross", "familiar", map[string]int{"2.0 XEI CVT": 31990, "2.0 SEG CVT": 35990}, map[string]color.RGBA{"Blanco Perlado": {0xe9, 0xe7, 0xe0, 255}, "Rojo Intenso": {0xb5, 0x12, 0x1b, 255}}},
-		{"Hilux", "camioneta", map[string]int{"2.8 SRV 4×4 AT": 49990, "2.4 SR 4×2 MT": 36990}, map[string]color.RGBA{"Negro Mica": {0x1f, 0x21, 0x25, 255}, "Plata": {0xb7, 0xbb, 0xc2, 255}}},
-		{"Raize", "hatchback", map[string]int{"1.0T CVT": 19990}, map[string]color.RGBA{"Azul Eléctrico": {0x23, 0x5b, 0xc8, 255}}},
-	}
-	for _, m := range models {
-		tx, err := s.pool.Begin(s.ctx) // a model needs its category the moment it exists
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback(s.ctx) // a no-op once committed; on an error it frees the connection
-		exec := func(sql string, args ...any) error { _, err := tx.Exec(s.ctx, sql, args...); return err }
-		modelID := ids.New()
-		if err := exec(`INSERT INTO vehicle_models (id, model_name, created_by) VALUES ($1, $2, $3)`, modelID, m.name, s.admin.id); err != nil {
-			return err
-		}
-		if err := exec(`INSERT INTO vehicle_model_categories (model_id, category) VALUES ($1, $2::text::vehicle_category)`, modelID, m.category); err != nil {
-			return err
-		}
-		versionIDs, colorIDs := []uuid.UUID{}, []uuid.UUID{}
-		for name, price := range m.versions {
-			id := ids.New()
-			if err := exec(`INSERT INTO vehicle_versions (id, model_id, version_name, reference_price, created_by) VALUES ($1, $2, $3, $4, $5)`, id, modelID, name, price, s.admin.id); err != nil {
-				return err
-			}
-			versionIDs = append(versionIDs, id)
-		}
-		for name, rgba := range m.colors {
-			id := ids.New()
-			if err := exec(`INSERT INTO vehicle_colors (id, model_id, color_name, created_by) VALUES ($1, $2, $3, $4)`, id, modelID, name, s.admin.id); err != nil {
-				return err
-			}
-			key := "catalog/seed/" + id.String() + ".png"
-			data := carImage(rgba)
-			if err := s.store.Put(s.ctx, key, "image/png", data); err != nil {
-				return err
-			}
-			if err := exec(`INSERT INTO catalog_images (id, vehicle_color_id, viewpoint, mime_type, size_bytes, storage_key, uploaded_by)
-				VALUES ($1, $2, 'main_view', 'image/png', $3, $4, $5)`, ids.New(), id, len(data), key, s.admin.id); err != nil {
-				return err
-			}
-			colorIDs = append(colorIDs, id)
-		}
-		for _, v := range versionIDs {
-			s.cars = append(s.cars, vehicle{model: modelID, version: v, color: colorIDs[rand.IntN(len(colorIDs))]})
-		}
-		if err := tx.Commit(s.ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func digits(n int) string {
-	var b strings.Builder
-	for i := 0; i < n; i++ {
-		b.WriteByte(byte('0' + rand.IntN(10)))
-	}
-	return b.String()
-}
-
-func (s *seeder) today() string {
-	return time.Now().In(time.FixedZone("Lima", -5*3600)).Format("2006-01-02")
-}
-
-func (s *seeder) data(n int) string {
-	d := s.today()
-	switch n {
-	case 1:
-		return `{"initialToyotaAmount":"30000","initialCommission":"2500","accessoryAmount":"1200.50","releaseProcessingAmount":"800"}`
-	case 2:
-		return fmt.Sprintf(`{"signerDocumentType":"DNI","signerDocumentNumber":"%s","signerFirstName":"Ana","signerLastName":"Rojas","pepStatus":"no_pep","ddcRegime":"general"}`, digits(8))
-	case 3:
-		return fmt.Sprintf(`{"vehicleSeries":"S%s","vin":"JT4RN81A0M5%s","finalToyotaAmount":"31000"}`, digits(8), digits(6))
-	case 4:
-		return fmt.Sprintf(`{"bank":"bcp","paymentDate":"%s","transactionNumber":"T%s","depositedAmount":"34500.50"}`, d, digits(8))
-	case 5:
-		return fmt.Sprintf(`{"bank":"bbva","paymentDate":"%s","transactionNumber":"T%s","depositedAmount":"31000"}`, d, digits(8))
-	case 6:
-		return fmt.Sprintf(`{"toyota":{"number":"F001-%s","date":"%s","amount":"31000"},"commission":{"number":"F002-%s","date":"%s","amount":"1500"},"accessories":{"number":"F003-%s","date":"%s","amount":"1200.50"},"releaseProcessing":{"number":"F004-%s","date":"%s","amount":"800"}}`,
-			digits(6), d, digits(6), d, digits(6), d, digits(6), d)
-	case 8:
-		return fmt.Sprintf(`{"damNumber":"118-2026-%s","customsOffice":"callao_maritima","controlChannel":"green"}`, digits(8))
-	case 9:
-		return `{"personInCharge":"Juan Pérez"}`
-	case 10:
-		return fmt.Sprintf(`{"licensePlate":"A%s","registrationDate":"%s"}`, digits(5), d)
-	case 11:
-		return fmt.Sprintf(`{"pdsTransferDate":"%s"}`, d)
-	case 12:
-		return fmt.Sprintf(`{"serviceOrderNumber":"OS-%s","equipmentCompletionDate":"%s"}`, digits(5), d)
-	case 13:
-		return fmt.Sprintf(`{"deliveryDate":"%s"}`, d)
-	}
-	return `{}`
-}
-
-var pdf = []byte("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n")
-
-func xlsx() []byte {
-	var buf bytes.Buffer
-	w := zip.NewWriter(&buf)
-	for _, name := range []string{"[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"} {
-		f, _ := w.Create(name)
-		_, _ = f.Write([]byte("<x/>"))
-	}
-	_ = w.Close()
-	return buf.Bytes()
-}
-
-// work does tasks 1..n of a sale as its advisor, uploading real files; with partial it leaves the task after the last one
-// started and half filled.
-func (s *seeder) work(sale uuid.UUID, advisor person, upTo int, startNext bool) error {
-	actor := auth.Actor{ID: advisor.id, Role: advisor.role}
-	do := func(n int, finish bool) error {
-		if _, err := s.tasks.Start(s.ctx, actor, sale, n); err != nil {
-			return fmt.Errorf("start %d: %w", n, err)
-		}
-		if n == 7 && !finish {
-			return nil
-		}
-		if n != 7 {
-			detail, err := s.tasks.Get(s.ctx, actor, sale, n)
-			if err != nil {
-				return err
-			}
-			v := detail.Version
-			if _, err := s.tasks.SaveData(s.ctx, actor, sale, n, tasks.SaveInput{Version: &v, Data: []byte(s.data(n))}); err != nil {
-				return fmt.Errorf("save %d: %w", n, err)
-			}
-		}
-		if !finish {
-			return nil
-		}
-		detail, err := s.tasks.Get(s.ctx, actor, sale, n)
-		if err != nil {
-			return err
-		}
-		for _, slot := range detail.Documents {
-			if !slot.Required || slot.File != nil {
-				continue
-			}
-			bytes := pdf
-			if slot.AllowedFormat == "excel" {
-				bytes = xlsx()
-			}
-			if _, _, err := s.docs.Upload(s.ctx, actor, documents.UploadInput{SaleID: sale, Number: n, Slot: slot.SlotCode, FileName: slot.SlotCode + ".pdf", Data: bytes}); err != nil {
-				return fmt.Errorf("upload %s: %w", slot.SlotCode, err)
-			}
-		}
-		if _, err := s.tasks.Complete(s.ctx, actor, sale, n); err != nil {
-			return fmt.Errorf("complete %d: %w", n, err)
-		}
-		return nil
-	}
-	for n := 1; n <= upTo; n++ {
-		if err := do(n, true); err != nil {
-			return err
-		}
-	}
-	if startNext && upTo < 13 {
-		return do(upTo+1, false)
-	}
-	return nil
-}
-
-func (s *seeder) operations() error {
-	type plan struct {
-		client, car, advisor int
-		temperature          string
-		done                 int
-		inProgress           bool
-		late                 bool
-		cancel               bool
-		note                 string
-	}
-	plans := []plan{
-		{0, 1, 0, "warm", 0, false, false, false, ""},
-		{3, 2, 1, "hot", 4, true, false, false, "La embajada pidió acelerar el trámite aduanero."},
-		{4, 4, 2, "hot", 7, true, true, false, ""},
-		{1, 0, 0, "cold", 2, true, false, false, ""},
-		{2, 5, 1, "warm", 10, true, false, false, ""},
-		{0, 3, 2, "warm", 13, false, false, false, "Entregada sin observaciones."},
-		{3, 6, 0, "cold", 3, false, false, true, ""},
-		{1, 1, 1, "warm", 1, true, false, false, ""},
-		{4, 2, 0, "hot", 12, true, false, false, ""},
-	}
-	for _, p := range plans {
-		advisor := s.advisors[p.advisor]
-		car := s.cars[p.car%len(s.cars)]
-		sale, err := s.sales.Create(s.ctx, auth.Actor{ID: s.manager.id, Role: s.manager.role}, sales.CreateInput{
-			CustomerID: s.clients[p.client], VersionID: car.version, ColorID: car.color, AdvisorID: &advisor.id,
-			Temperature: p.temperature, Notes: p.note,
-		})
-		if err != nil {
-			return fmt.Errorf("create: %w", err)
-		}
-		if err := s.work(sale.ID, advisor, p.done, p.inProgress); err != nil {
-			return err
-		}
-		if p.late {
-			if err := s.exec(`UPDATE task_instances SET started_at = started_at - interval '9 days', due_date = now() - interval '2 days'
-				WHERE sale_id = $1 AND status = 'in_progress'`, sale.ID); err != nil {
-				return err
-			}
-		}
-		if p.cancel {
-			if _, err := s.sales.Cancel(s.ctx, auth.Actor{ID: s.manager.id, Role: s.manager.role}, sale.ID, "customer_withdrew", "El cliente desistió por un cambio de destino."); err != nil {
-				return err
-			}
+	for _, step := range steps {
+		fmt.Printf("%s…\n", step.name)
+		if err := step.fn(); err != nil {
+			return fmt.Errorf("%s: %w", step.name, err)
 		}
 	}
 	return nil
