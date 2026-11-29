@@ -68,6 +68,7 @@ func main() {
 }
 
 func run() error {
+	processStart := time.Now()
 	var o options
 	flag.IntVar(&o.sales, "sales", 72, "how many sales to create")
 	flag.IntVar(&o.days, "days", 210, "how many days of history to simulate (the dashboard keeps up to three years)")
@@ -156,11 +157,10 @@ func run() error {
 	}
 
 	s := newSeeder(ctx, pool, cfg, st, o)
-	began := time.Now()
 	if err := s.run(lc, realStaff); err != nil {
 		return err
 	}
-	s.report(time.Since(began))
+	s.report(time.Since(processStart))
 	return nil
 }
 
@@ -244,6 +244,8 @@ type seeder struct {
 	// realEmails are the addresses of the real people: their notifications must never be left to be sent.
 	realEmails map[string]bool
 
+	timings []stepTiming
+
 	unique map[string]bool
 	seq    map[string]int
 
@@ -323,11 +325,35 @@ func (s *seeder) run(lc *loadedCatalog, real []realPerson) error {
 	}
 	for _, step := range steps {
 		fmt.Printf("%s…\n", step.name)
+		began := time.Now()
 		if err := step.fn(); err != nil {
 			return fmt.Errorf("%s: %w", step.name, err)
 		}
+		took := time.Since(began)
+		s.timings = append(s.timings, stepTiming{step.name, took})
+		fmt.Printf("  done in %s\n", formatDuration(took))
 	}
 	return nil
+}
+
+// stepTiming is how long one phase of the run took.
+type stepTiming struct {
+	name string
+	took time.Duration
+}
+
+// formatDuration keeps short times precise and long ones readable: 850ms, 4.2s, 51s, 3m12s.
+func formatDuration(d time.Duration) string {
+	switch {
+	case d < time.Second:
+		return d.Round(10 * time.Millisecond).String()
+	case d < 10*time.Second:
+		return d.Round(100 * time.Millisecond).String()
+	case d < time.Minute:
+		return d.Round(time.Second).String()
+	}
+	d = d.Round(time.Second)
+	return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
 }
 
 // checkTaken reports, before anything is written, any document number or email of the team that the database

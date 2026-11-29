@@ -296,3 +296,17 @@ func TestGeneratedTeamHasNoDuplicates(t *testing.T) {
 		docs[spec.doc], mails[spec.email()] = true, true
 	}
 }
+
+func TestFormatDuration(t *testing.T) {
+	for in, want := range map[time.Duration]string{
+		850 * time.Millisecond:                                "850ms",
+		4210 * time.Millisecond:                               "4.2s",
+		51400 * time.Millisecond:                              "51s",
+		3*time.Minute + 12*time.Second + 400*time.Millisecond: "3m12s",
+		time.Hour + 5*time.Second:                             "60m05s",
+	} {
+		if got := formatDuration(in); got != want {
+			t.Errorf("%v: got %q, want %q", in, got, want)
+		}
+	}
+}

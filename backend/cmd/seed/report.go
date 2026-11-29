@@ -10,7 +10,14 @@ import (
 // report prints how to sign in and what the dashboard now shows. The dashboard numbers come from the real
 // dashboard service, so this doubles as a check that the history is rich enough.
 func (s *seeder) report(took time.Duration) {
-	fmt.Printf("\nSeed ready in %s. Every account uses the password %q.\n", took.Round(time.Second), s.opts.password)
+	fmt.Printf("\nSeed ready in %s. Every account uses the password %q.\n", formatDuration(took), s.opts.password)
+	if len(s.timings) > 0 {
+		parts := make([]string, 0, len(s.timings))
+		for _, t := range s.timings {
+			parts = append(parts, t.name+" "+formatDuration(t.took))
+		}
+		fmt.Printf("Time per step: %s\n", strings.Join(parts, " · "))
+	}
 
 	fmt.Println("\nEmployees (sign in with document + password):")
 	for _, m := range s.team {
