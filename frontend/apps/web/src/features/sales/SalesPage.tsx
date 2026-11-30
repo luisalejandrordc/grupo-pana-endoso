@@ -77,7 +77,7 @@ export function SalesPage({ role }: { role: Role }) {
   function change(next: Record<string, string | null>) {
     const copy = new URLSearchParams(params);
     for (const [key, value] of Object.entries(next)) {
-      if (value === null || value === "" || value === "all") copy.delete(key);
+      if (value === null || value === "") copy.delete(key);
       else copy.set(key, value);
     }
     if (!("page" in next)) copy.delete("page");
@@ -177,7 +177,12 @@ export function SalesPage({ role }: { role: Role }) {
               aria-label="Prioridad"
               className="filter-select"
               value={temperature ?? "all"}
-              onChange={(event) => change({ temperature: event.target.value })}
+              onChange={(event) =>
+                change({
+                  temperature:
+                    event.target.value === "all" ? null : event.target.value,
+                })
+              }
             >
               <option value="all">Toda prioridad</option>
               {Object.entries(temperatureLabels).map(([value, label]) => (
@@ -191,7 +196,12 @@ export function SalesPage({ role }: { role: Role }) {
                 aria-label="Asesor"
                 className="filter-select"
                 value={advisor}
-                onChange={(event) => change({ advisor: event.target.value })}
+                onChange={(event) =>
+                  change({
+                    advisor:
+                      event.target.value === "all" ? null : event.target.value,
+                  })
+                }
               >
                 <option value="all">Todos los asesores</option>
                 {advisors.data?.map((item) => (
@@ -205,7 +215,14 @@ export function SalesPage({ role }: { role: Role }) {
               aria-label="Orden"
               className="filter-select"
               value={sort}
-              onChange={(event) => change({ sort: event.target.value })}
+              onChange={(event) =>
+                change({
+                  sort:
+                    event.target.value === "-createdAt"
+                      ? null
+                      : event.target.value,
+                })
+              }
             >
               {sorts.map((item) => (
                 <option key={item.value} value={item.value}>
