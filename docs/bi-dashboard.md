@@ -19,19 +19,23 @@ Frontend: `frontend/apps/web/src/features/dashboard`, the **Panel** item of the 
 
 ## Definitions
 
-| Number                   | Definition                                                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Closing rate             | completed ÷ (completed + cancelled), both by event date in the period                                                                       |
-| Cycle time               | `completed_at − created_at` of the sales completed in the period (median and 90th percentile)                                               |
-| Task work time           | `completed_at − started_at` of the tasks completed in the period (median)                                                                   |
-| Task wait time           | `started_at − eligible_at`: time a task could start but nobody started it (median)                                                          |
-| On-time rate             | completions in phase `early` or `in_approaching` ÷ completions in any SLA phase. Only tasks 2, 3 and 7–10 have an SLA                       |
-| Overdue / approaching    | task in progress past its due date / past 80% of its time and not yet late                                                                  |
-| Stalled                  | next task eligible for more than 48 hours and still pending                                                                                 |
-| Reopened tasks           | `REOPENED` events on tasks in the period                                                                                                    |
-| Temperature closing rate | among sales created in the period that are already resolved: completed ÷ (completed + cancelled). It lags: it changes while the rest finish |
-| Commission (pipeline)    | final when task 3 is completed, provisional (initial) before                                                                                |
-| Held in active sales     | received from customers minus paid to Toyota, on active sales                                                                               |
+| Number                   | Definition                                                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Closing rate             | completed ÷ (completed + cancelled), both by event date in the period                                                                                                                                     |
+| Cycle time               | `completed_at − created_at` of the sales completed in the period (median and 90th percentile)                                                                                                             |
+| Task work time           | `completed_at − started_at` of the tasks completed in the period (median)                                                                                                                                 |
+| Task wait time           | `started_at − eligible_at`: time a task could start but nobody started it (median)                                                                                                                        |
+| On-time rate             | completions in phase `early` or `in_approaching` ÷ completions in any SLA phase. Only tasks 2, 3 and 7–10 have an SLA                                                                                     |
+| Overdue / approaching    | task in progress past its due date / past 80% of its time and not yet late                                                                                                                                |
+| Stalled ("Sin iniciar")  | next task eligible for more than 48 hours and still pending                                                                                                                                               |
+| In time ("En plazo")     | an active sale that is none of the three above, including tasks that have no deadline                                                                                                                     |
+| Sales per milestone      | each active sale sits in the milestone of its current task and is classed with the four rules above, so the four parts add up to the active sales and match the "Ahora" cards                             |
+| Previous period          | the period of the same length that ends the day before the chosen one starts. The period cards show the percentage change against it and its value; no percentage is shown when the earlier value is zero |
+| Trend unit               | by day up to 14 days, by week (starting Monday) up to 120 days, by month beyond that; the server picks it and returns it as `trendUnit`                                                                   |
+| Reopened tasks           | `REOPENED` events on tasks in the period                                                                                                                                                                  |
+| Temperature closing rate | among sales created in the period that are already resolved: completed ÷ (completed + cancelled). It lags: it changes while the rest finish                                                               |
+| Commission (pipeline)    | final when task 3 is completed, provisional (initial) before                                                                                                                                              |
+| Held in active sales     | received from customers minus paid to Toyota, on active sales                                                                                                                                             |
 
 ## Changing it
 
