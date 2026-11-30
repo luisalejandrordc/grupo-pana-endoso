@@ -39,12 +39,25 @@ type Period struct {
 
 // Summary is the first tab: how the business stands and what needs attention.
 type Summary struct {
-	Period      Period          `json:"period"`
-	GeneratedAt time.Time       `json:"generatedAt"`
-	Kpis        SummaryKpis     `json:"kpis"`
-	Trend       []TrendPoint    `json:"trend"`
-	Milestones  []MilestoneLoad `json:"milestones"`
-	Attention   AttentionList   `json:"attention"`
+	Period      Period      `json:"period"`
+	GeneratedAt time.Time   `json:"generatedAt"`
+	Kpis        SummaryKpis `json:"kpis"`
+	// Previous holds the same period figures for the period of the same length right before this one.
+	Previous Comparison `json:"previous"`
+	// TrendUnit is the time unit of each trend point: day, week or month, chosen from the length of the period.
+	TrendUnit  string          `json:"trendUnit"`
+	Trend      []TrendPoint    `json:"trend"`
+	Milestones []MilestoneLoad `json:"milestones"`
+	Attention  AttentionList   `json:"attention"`
+}
+
+// Comparison is the figures of the previous period, to compare the current ones with.
+type Comparison struct {
+	Period            Period   `json:"period"`
+	CreatedInPeriod   int      `json:"createdInPeriod"`
+	CompletedInPeriod int      `json:"completedInPeriod"`
+	CancelledInPeriod int      `json:"cancelledInPeriod"`
+	ClosingRate       *float64 `json:"closingRate"`
 }
 
 // SummaryKpis holds the headline numbers. The active sales and the three task counts are snapshots of today.
@@ -61,19 +74,26 @@ type SummaryKpis struct {
 	StalledTasks     int      `json:"stalledTasks"`
 }
 
-// TrendPoint is one month (Lima time) of the created, completed and cancelled sales.
+// TrendPoint is one day, week or month (Lima time) of the created, completed and cancelled sales.
 type TrendPoint struct {
-	Month     string `json:"month"` // YYYY-MM
+	Start     string `json:"start"` // YYYY-MM-DD: the day, the Monday of the week or the first of the month
 	Created   int    `json:"created"`
 	Completed int    `json:"completed"`
 	Cancelled int    `json:"cancelled"`
 }
 
-// MilestoneLoad is how many active sales are in a milestone right now.
+// MilestoneLoad is the active sales in a milestone right now, split by how they are doing. The four parts add up
+// to ActiveSales and use the same rules as the attention list: Overdue (the task in progress is past its due
+// date), Approaching (it used 80% of its time), Stalled (the next task could start more than 48 hours ago and
+// nobody started it) and OnTime for everything else.
 type MilestoneLoad struct {
 	Number      int    `json:"number"`
 	Name        string `json:"name"`
 	ActiveSales int    `json:"activeSales"`
+	OnTime      int    `json:"onTime"`
+	Approaching int    `json:"approaching"`
+	Overdue     int    `json:"overdue"`
+	Stalled     int    `json:"stalled"`
 }
 
 // Attention kinds.
