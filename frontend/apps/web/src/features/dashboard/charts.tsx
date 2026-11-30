@@ -23,6 +23,10 @@ export const color = {
   neutral: "var(--ink-4)",
   active: "var(--doing)",
   warn: "var(--warn)",
+  onTime: "var(--done)",
+  approaching: "var(--warn)",
+  overdue: "var(--brand)",
+  notStarted: "var(--ink-4)",
 };
 
 const axis = { fontSize: 12, fill: "var(--ink-3)" };
@@ -64,6 +68,8 @@ export function ColumnChart({
   stacked = false,
   height = 260,
   format = number,
+  titleKey,
+  xInterval = 0,
 }: {
   data: Record<string, string | number>[];
   xKey: string;
@@ -72,6 +78,9 @@ export function ColumnChart({
   stacked?: boolean;
   height?: number;
   format?: (value: unknown) => string;
+  /** A field of each row to show as the tooltip's title instead of the axis label. */
+  titleKey?: string;
+  xInterval?: number | "preserveStartEnd";
 }) {
   return (
     <Frame summary={summary} height={height}>
@@ -86,7 +95,7 @@ export function ColumnChart({
           tick={axis}
           tickLine={false}
           axisLine={{ stroke: grid }}
-          interval={0}
+          interval={xInterval}
         />
         <YAxis
           tick={axis}
@@ -97,6 +106,11 @@ export function ColumnChart({
         />
         <Tooltip
           formatter={(v) => format(v)}
+          labelFormatter={(label, payload) =>
+            titleKey
+              ? String(payload?.[0]?.payload?.[titleKey] ?? label)
+              : label
+          }
           cursor={{ fill: "var(--surface-3)" }}
         />
         {series.length > 1 && (
