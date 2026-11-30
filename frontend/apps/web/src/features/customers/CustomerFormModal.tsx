@@ -1,7 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { ApiError, errorText } from "@endosoflow/api";
 import { Badge, Field, Icon, Modal, type Toast } from "@endosoflow/ui";
+import {
+  ExistenceFailedCard,
+  ExistsCard,
+} from "../../shared/lookup/ExistenceNotice";
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
+import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import type { Role } from "../../shared/types";
 import { customersApi, type ApiCustomer } from "./api";
 import { DeleteDialog, StatusDialog } from "./CustomerDialogs";
@@ -22,6 +27,7 @@ import {
   customerTypes,
   documentTypeLabels,
   documentTypesFor,
+  invalidDocumentMessage,
   isPerson,
   isValidDocumentNumber,
   normalizeDocumentNumber,
@@ -42,8 +48,6 @@ export type FormMode =
 type Check =
   | { state: "idle" }
   | { state: "checking" }
-  | { state: "exists"; customer: ApiCustomer }
-  | { state: "restricted"; name: string }
   | { state: "filled"; message: string }
   | { state: "failed"; message: string };
 
@@ -93,9 +97,19 @@ export function CustomerFormModal({
   /** The icon is there only when the document can be looked up (DNI and RUC) and a customer is being created. */
   const showLookup = !editing && canLookUp(form.documentType);
   const changed = current ? toUpdateBody(current, form).changed : true;
+  // Whatever the type of document, a valid one is asked about by itself, so the person hears that the customer
+  // exists before filling the rest. The lookup icon reuses the same answer.
+  const number = normalizeDocumentNumber(form.documentNumber);
+  const existence = useExistenceCheck({
+    key:
+      !editing && isValidDocumentNumber(form.documentType, number)
+        ? `${form.documentType}:${number}`
+        : null,
+    find: () => customersApi.lookup(form.documentType, number),
+    taken: (found) => found.exists,
+  });
   // A customer that already exists must not be created again.
-  const duplicate =
-    !editing && (check.state === "exists" || check.state === "restricted");
+  const duplicate = !editing && existence.state.status === "taken";
 
   function set<K extends keyof CustomerForm>(key: K, value: CustomerForm[K]) {
     setForm((old) => ({ ...old, [key]: value }));
@@ -128,37 +142,19 @@ export function CustomerFormModal({
   }
 
   async function runCheck() {
-    const number = normalizeDocumentNumber(form.documentNumber);
     if (!isValidDocumentNumber(form.documentType, number)) {
-      setErrors((old) => ({
-        ...old,
-        documentNumber:
-          "Ingresa un número de documento válido antes de verificar.",
-      }));
+      // Said like every other lookup result, in the card under the document, not as a red error on the field.
+      setCheck({
+        state: "failed",
+        message: invalidDocumentMessage(form.documentType),
+      });
       return;
     }
     setCheck({ state: "checking" });
-    try {
-      const found = await customersApi.lookup(form.documentType, number);
-      if (found.exists) {
-        if (found.access === "full" && found.customer) {
-          setCheck({ state: "exists", customer: found.customer });
-        } else {
-          setCheck({
-            state: "restricted",
-            name: found.brief?.displayName ?? "este cliente",
-          });
-        }
-        return;
-      }
-    } catch (error) {
-      setCheck({
-        state: "failed",
-        message:
-          error instanceof Error
-            ? error.message
-            : "No se pudo verificar el documento.",
-      });
+    // Already registered (or the check could not be made): the cards under the document say so, and nothing is filled.
+    const found = await existence.check();
+    if (found.status !== "free") {
+      setCheck({ state: "idle" });
       return;
     }
     try {
@@ -189,9 +185,10 @@ export function CustomerFormModal({
       setCheck({
         state: "failed",
         message:
-          error instanceof Error
+          (error instanceof Error
             ? error.message
-            : "La consulta automática falló. Puedes ingresar los datos manualmente.",
+            : "La consulta automática falló.") +
+          " Puedes ingresar los datos manualmente.",
       });
     }
   }
@@ -415,7 +412,19 @@ export function CustomerFormModal({
             )}
           </div>
 
-          <CheckResult check={check} onOpenExisting={onOpenExisting} />
+          {existence.state.status === "taken" ? (
+            <TakenCard
+              found={existence.state.result}
+              onOpenExisting={onOpenExisting}
+            />
+          ) : (
+            <>
+              {existence.state.status === "failed" && (
+                <ExistenceFailedCard message={existence.state.message} />
+              )}
+              <CheckResult check={check} />
+            </>
+          )}
 
           <p className="form-section-title">
             {person ? "Datos personales" : "Datos de la organización"}
@@ -636,42 +645,42 @@ export function CustomerFormModal({
   );
 }
 
-function CheckResult({
-  check,
+/** The customer is already registered: the way to their record, or, if it is not in the advisor's portfolio, why not. */
+function TakenCard({
+  found,
   onOpenExisting,
 }: {
-  check: Check;
+  found: Awaited<ReturnType<typeof customersApi.lookup>>;
   onOpenExisting: (customer: ApiCustomer) => void;
 }) {
+  if (found.access === "full" && found.customer) {
+    const customer = found.customer;
+    return (
+      <ExistsCard
+        noun="cliente"
+        name={customer.displayName}
+        onOpen={() => onOpenExisting(customer)}
+      />
+    );
+  }
+  return (
+    <div className="check-card check-warn" role="status">
+      <Icon name="info" size={15} />
+      <span>
+        <strong>
+          Este cliente ya está registrado como{" "}
+          {found.brief?.displayName ?? "este cliente"}.
+        </strong>{" "}
+        No forma parte de tu cartera: se vinculará a ti cuando crees una venta
+        para él, así que no hace falta volver a crearlo.
+      </span>
+    </div>
+  );
+}
+
+/** What the lookup icon did: the names it filled, or why it could not. */
+function CheckResult({ check }: { check: Check }) {
   switch (check.state) {
-    case "exists":
-      return (
-        <div className="check-card check-warn" role="status">
-          <Icon name="info" size={15} />
-          <span>
-            <strong>Este cliente ya está registrado:</strong>{" "}
-            {check.customer.displayName}.
-          </span>
-          <button
-            type="button"
-            className="button button-secondary button-sm"
-            onClick={() => onOpenExisting(check.customer)}
-          >
-            Abrir ficha
-          </button>
-        </div>
-      );
-    case "restricted":
-      return (
-        <div className="check-card check-warn" role="status">
-          <Icon name="info" size={15} />
-          <span>
-            <strong>Este cliente ya está registrado como {check.name}.</strong>{" "}
-            No forma parte de tu cartera: se vinculará a ti cuando crees una
-            venta para él, así que no hace falta volver a crearlo.
-          </span>
-        </div>
-      );
     case "filled":
       return (
         <div className="check-card check-ok" role="status">

@@ -37,21 +37,8 @@ export function canLookUp(docType: CustomerDocumentType) {
   return docType === "DNI" || docType === "RUC";
 }
 
-const documentPatterns: Record<CustomerDocumentType, RegExp> = {
-  DNI: /^[0-9]{8}$/,
-  RUC: /^[0-9]{11}$/,
-  CE: /^[A-Z0-9]{9}$/,
-  PAS: /^[A-Z0-9]{6,12}$/,
-  CDI: /^[A-Z0-9]{8,12}$/,
-};
-
-export function normalizeDocumentNumber(value: string) {
-  return value.replace(/\s+/g, "").toUpperCase();
-}
-
-export function isValidDocumentNumber(
-  docType: CustomerDocumentType,
-  value: string,
-) {
-  return documentPatterns[docType].test(normalizeDocumentNumber(value));
-}
+export {
+  invalidDocumentMessage,
+  isValidDocumentNumber,
+  normalizeDocumentNumber,
+} from "../../shared/lib/documentFormats";
