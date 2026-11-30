@@ -1031,3 +1031,209 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     expect(dialog.getByLabelText("Nombres")).toHaveValue("LUIS ALBERTO");
   });
 });
+
+describe("StaffPage: hearing that the person exists before filling the form", () => {
+  const rosa = employee({
+    id: "rosa",
+    firstName: "Rosa",
+    lastName: "Mendoza",
+    documentNumber: "45871236",
+  });
+  const listing =
+    (...items: Employee[]) =>
+    () =>
+      json({ items, page: 1, pageSize: 20, total: items.length });
+  const searches = () =>
+    calling("GET", "/employees").filter((c) => c.params.has("q"));
+
+  async function openCreate() {
+    const { user } = setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo colaborador/ }),
+    );
+    return {
+      user,
+      dialog: within(screen.getByRole("dialog", { name: "Nuevo colaborador" })),
+    };
+  }
+  const typeNumber = async (
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: ReturnType<typeof within>,
+    value: string,
+  ) => {
+    const box = dialog.getByLabelText("Número de documento");
+    await user.clear(box);
+    await user.type(box, value);
+  };
+
+  it("says so by itself, with no button pressed, and does not allow creating them again", async () => {
+    answers["GET /employees"] = listing(diego, rosa);
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    expect(await dialog.findByText("Rosa Mendoza.")).toBeVisible();
+    expect(
+      dialog.getByText("Este colaborador ya está registrado:"),
+    ).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Crear colaborador" }),
+    ).toBeDisabled();
+    // Asked for by the document, to the same list the page uses.
+    expect(searches().some((c) => c.params.get("q") === "45871236")).toBe(true);
+  });
+
+  it("says so for every type of document an employee can have", async () => {
+    const { user, dialog } = await openCreate();
+    for (const [type, number] of [
+      ["CE", "001234567"],
+      ["PAS", "AB123456"],
+    ] as const) {
+      answers["GET /employees"] = listing(
+        employee({
+          id: `p-${type}`,
+          firstName: "Rosa",
+          lastName: "Mendoza",
+          documentType: type,
+          documentNumber: number,
+        }),
+      );
+      await user.selectOptions(
+        dialog.getByLabelText("Tipo de documento"),
+        type,
+      );
+      await typeNumber(user, dialog, number);
+      expect(await dialog.findByText("Rosa Mendoza.")).toBeVisible();
+    }
+  });
+
+  it("only counts the same type and the same number, not one that merely starts the same", async () => {
+    answers["GET /employees"] = listing(
+      // The list matches the start of a number: a longer one and another type come back too.
+      employee({
+        id: "a",
+        firstName: "Otra",
+        documentNumber: "458712360",
+        documentType: "CE",
+      }),
+      employee({
+        id: "b",
+        firstName: "Otro",
+        documentNumber: "45871236",
+        documentType: "PAS",
+      }),
+    );
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(searches().length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(dialog.queryByText(/ya está registrado/)).toBeNull();
+    expect(
+      dialog.getByRole("button", { name: "Crear colaborador" }),
+    ).not.toBeDisabled();
+  });
+
+  it("also finds a person who is inactive", async () => {
+    answers["GET /employees"] = listing(
+      employee({
+        id: "rosa",
+        firstName: "Rosa",
+        lastName: "Mendoza",
+        documentNumber: "45871236",
+        isActive: false,
+      }),
+    );
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    expect(await dialog.findByText("Rosa Mendoza.")).toBeVisible();
+    expect(
+      calling("GET", "/employees").some(
+        (c) => c.params.get("status") === "active",
+      ),
+    ).toBe(false);
+  });
+
+  it("opens the record of the person who exists", async () => {
+    answers["GET /employees"] = listing(diego, rosa);
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await user.click(
+      await dialog.findByRole("button", { name: "Abrir ficha" }),
+    );
+    const record = within(
+      await screen.findByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    expect(record.getByDisplayValue("Rosa")).toBeVisible();
+    expect(
+      screen.queryByRole("dialog", { name: "Nuevo colaborador" }),
+    ).toBeNull();
+  });
+
+  it("does not ask while the document is not valid, and asks once when it is", async () => {
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "4587123");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(searches()).toHaveLength(0);
+    await user.type(dialog.getByLabelText("Número de documento"), "6");
+    await waitFor(() => expect(searches()).toHaveLength(1));
+  });
+
+  it("says nothing when the document is free", async () => {
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(searches()).toHaveLength(1));
+    expect(dialog.queryByText(/ya está registrado/)).toBeNull();
+    expect(
+      dialog.getByRole("button", { name: "Crear colaborador" }),
+    ).not.toBeDisabled();
+  });
+
+  it("says when it could not check, without blocking", async () => {
+    const { user, dialog } = await openCreate();
+    answers["GET /employees"] = () =>
+      failure(503, "UNAVAILABLE", "El servicio no está disponible.");
+    await typeNumber(user, dialog, "45871236");
+    expect(
+      await dialog.findByText(
+        /El servicio no está disponible.*se validará al guardar/,
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeVisible();
+  });
+
+  it("does not go on to RENIEC when the icon is pressed for a person who exists", async () => {
+    answers["GET /employees"] = listing(rosa);
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await dialog.findByText("Rosa Mendoza.");
+    await user.click(dialog.getByRole("button", { name: /Consultar RENIEC/ }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calling("GET", "/lookups/identity")).toHaveLength(0);
+    expect(searches()).toHaveLength(1);
+  });
+
+  it("reuses the answer for a free document when the icon is pressed", async () => {
+    answers["GET /lookups/identity"] = () =>
+      json({
+        documentType: "DNI",
+        documentNumber: "45871236",
+        source: "provider",
+        firstName: "LUIS ALBERTO",
+        lastName: "QUISPE HUAMÁN",
+      });
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(searches()).toHaveLength(1));
+    await user.click(dialog.getByRole("button", { name: /Consultar RENIEC/ }));
+    expect(await dialog.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
+    expect(searches()).toHaveLength(1);
+  });
+
+  it("does not check the person whose record is open", async () => {
+    answers["GET /employees"] = listing(diego, ana);
+    const { user } = setup();
+    await user.click(await screen.findByText("Ana Rojas"));
+    await screen.findByRole("dialog", { name: "Ficha del colaborador" });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(searches()).toHaveLength(0);
+  });
+});

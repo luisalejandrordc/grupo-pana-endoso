@@ -50,7 +50,7 @@ export function useIdentityLookup() {
           message: `${
             error instanceof Error
               ? error.message
-              : "La consulta automática falló. Puedes ingresar los datos manualmente."
+              : "La consulta automática falló. Ingrese los datos manualmente."
           }`,
         });
         return null;

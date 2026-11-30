@@ -209,6 +209,7 @@ export function StaffPage({
           currentUserId={user.id}
           toast={toast}
           onClose={() => setForm(null)}
+          onOpenExisting={(employee) => setForm({ kind: "edit", employee })}
           onSaved={(saved) => {
             if (saved.id === user.id) onSelfUpdated?.();
           }}

@@ -2,7 +2,16 @@ import { ApiError, errorText, fieldErrors } from "@endosoflow/api";
 import { Badge, Callout, Field, Modal } from "@endosoflow/ui";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { documentTypeOptions } from "../../shared/lib/documentTypes";
+import {
+  isValidDocumentNumber,
+  normalizeDocumentNumber,
+} from "../../shared/lib/documentFormats";
+import {
+  ExistenceFailedCard,
+  ExistsCard,
+} from "../../shared/lookup/ExistenceNotice";
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
+import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import { LockedNameHint, LookupNotice } from "../../shared/lookup/LookupNotice";
 import {
   lookupSource,
@@ -12,7 +21,7 @@ import {
 import { roleLabel, roleOptions } from "../../shared/lib/roles";
 import type { DocumentType, Role } from "../../shared/types";
 import type { Toast } from "@endosoflow/ui";
-import type { Employee } from "./api";
+import { staffApi, type Employee } from "./api";
 import {
   emptyEmployeeForm,
   formFromEmployee,
@@ -43,6 +52,7 @@ export function EmployeeFormModal({
   toast,
   onClose,
   onSaved,
+  onOpenExisting,
 }: {
   mode: EmployeeFormMode;
   /** The signed-in administrator: they cannot change their own role from here. */
@@ -50,6 +60,8 @@ export function EmployeeFormModal({
   toast: (toast: Toast) => void;
   onClose: () => void;
   onSaved?: (employee: Employee, created: boolean) => void;
+  /** Goes to the record of a person who already exists, instead of creating them again. */
+  onOpenExisting: (employee: Employee) => void;
 }) {
   const [current, setCurrent] = useState<Employee | null>(
     mode.kind === "edit" ? mode.employee : null,
@@ -73,6 +85,33 @@ export function EmployeeFormModal({
   const lockedNames = !editing && form.nameSource === "looked_up";
   /** The icon is there only for a person being created whose document can be looked up (a DNI). */
   const showLookup = !editing && form.documentType === "DNI";
+  // Whatever the type of document, a valid one is asked about by itself, so the administrator hears that the person
+  // exists before filling the rest. The list's search matches the start of a document number, so the exact one
+  // (same type, same number) is picked out of what comes back. The lookup icon reuses the same answer.
+  const documentNumber = normalizeDocumentNumber(form.documentNumber);
+  const existence = useExistenceCheck({
+    key:
+      !editing && isValidDocumentNumber(form.documentType, documentNumber)
+        ? `${form.documentType}:${documentNumber}`
+        : null,
+    find: async () => {
+      const { items } = await staffApi.list({ q: documentNumber });
+      return (
+        items.find(
+          (employee) =>
+            employee.documentType === form.documentType &&
+            normalizeDocumentNumber(employee.documentNumber) === documentNumber,
+        ) ?? null
+      );
+    },
+    taken: (employee) => employee !== null,
+  });
+  // A person who already exists must not be created again.
+  const existing =
+    !editing && existence.state.status === "taken"
+      ? existence.state.result
+      : null;
+  const duplicate = existing !== null;
   // A lookup that answers after the document changed must not fill the names of the new one.
   const latestDocument = useRef(form.documentNumber);
   useEffect(() => {
@@ -109,6 +148,9 @@ export function EmployeeFormModal({
 
   async function consultDocument() {
     const number = normalizeDni(form.documentNumber);
+    // Already registered (or the check could not be made): the cards under the document say so, and nothing is filled.
+    const exists = await existence.check();
+    if (exists.status === "taken" || exists.status === "failed") return;
     const found = await lookup.run(number);
     if (!found || normalizeDni(latestDocument.current) !== number) return;
     setForm((old) => ({
@@ -224,7 +266,7 @@ export function EmployeeFormModal({
             <button
               form={FORM_ID}
               className="button button-primary"
-              disabled={busy || stale || !dirty}
+              disabled={busy || stale || !dirty || duplicate}
             >
               {busy
                 ? editing
@@ -293,7 +335,21 @@ export function EmployeeFormModal({
                 />
               )}
             </div>
-            {!editing && <LookupNotice state={lookup.state} />}
+            {!editing &&
+              (existing ? (
+                <ExistsCard
+                  noun="colaborador"
+                  name={`${existing.firstName} ${existing.lastName}`}
+                  onOpen={() => onOpenExisting(existing)}
+                />
+              ) : (
+                <>
+                  {existence.state.status === "failed" && (
+                    <ExistenceFailedCard message={existence.state.message} />
+                  )}
+                  <LookupNotice state={lookup.state} />
+                </>
+              ))}
           </div>
 
           <div className="form-section">
