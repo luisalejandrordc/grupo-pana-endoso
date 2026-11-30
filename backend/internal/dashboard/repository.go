@@ -42,8 +42,21 @@ func loadSaleCounts(ctx context.Context, q querier, w window, f Filter) (saleCou
 	return c, err
 }
 
-// loadTrend counts the created, completed and cancelled sales of every month of the window, zeros included.
-func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint, error) {
+// bucketSQL turns the moment of an event into the first day of its bucket, as YYYY-MM-DD, in Lima time. The
+// column it reads is called "happened".
+func bucketSQL(unit string) string {
+	local := "happened AT TIME ZONE " + limaSQL
+	switch unit {
+	case UnitDay:
+		return "to_char(" + local + ", 'YYYY-MM-DD')"
+	case UnitWeek:
+		return "to_char(date_trunc('week', " + local + "), 'YYYY-MM-DD')"
+	}
+	return "to_char(date_trunc('month', " + local + "), 'YYYY-MM-DD')"
+}
+
+// loadTrend counts the created, completed and cancelled sales of every bucket of the window, zeros included.
+func loadTrend(ctx context.Context, q querier, w window, f Filter, unit string) ([]TrendPoint, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	where := f.where(&b, "s")
@@ -57,25 +70,25 @@ func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint
 			SELECT 'cancelled', s.cancelled_at FROM sale_registers s
 				WHERE `+where+` AND s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+`
 		)
-		SELECT to_char(happened AT TIME ZONE `+limaSQL+`, 'YYYY-MM'), kind, count(*) FROM ev GROUP BY 1, 2`, b.args...)
+		SELECT `+bucketSQL(unit)+`, kind, count(*) FROM ev GROUP BY 1, 2`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	points := map[string]*TrendPoint{}
-	months := w.months()
-	out := make([]TrendPoint, len(months))
-	for i, m := range months {
-		out[i].Month = m
-		points[m] = &out[i]
+	starts := w.buckets(unit)
+	out := make([]TrendPoint, len(starts))
+	for i, start := range starts {
+		out[i].Start = start
+		points[start] = &out[i]
 	}
 	for rows.Next() {
-		var month, kind string
+		var start, kind string
 		var n int
-		if err := rows.Scan(&month, &kind, &n); err != nil {
+		if err := rows.Scan(&start, &kind, &n); err != nil {
 			return nil, err
 		}
-		p := points[month]
+		p := points[start]
 		if p == nil {
 			continue
 		}
@@ -91,16 +104,32 @@ func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint
 	return out, rows.Err()
 }
 
-// loadMilestoneLoad counts the active sales in each of the six milestones, by the same derived state the
-// customer portal uses.
-func loadMilestoneLoad(ctx context.Context, q querier, f Filter) ([]MilestoneLoad, error) {
+// loadMilestoneLoad counts the active sales in each of the six milestones and how each is doing. A sale is in
+// the milestone of its current task, and is classed by that task with the same rules as the attention list.
+func loadMilestoneLoad(ctx context.Context, q querier, f Filter, now time.Time) ([]MilestoneLoad, error) {
 	var b builder
+	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT m.milestone_number, m.name_es, count(vm.sale_id)
+	rows, err := q.Query(ctx, `SELECT m.milestone_number, m.name_es,
+			coalesce(x.total, 0), coalesce(x.overdue, 0), coalesce(x.approaching, 0), coalesce(x.stalled, 0)
 		FROM milestone_definitions m
-		LEFT JOIN v_sale_milestones vm ON vm.milestone_number = m.milestone_number AND vm.state = 'in_progress'
-			AND vm.sale_id IN (SELECT s.id FROM sale_registers s WHERE s.overall_state = 'active' AND `+where+`)
-		GROUP BY m.milestone_number, m.name_es ORDER BY m.milestone_number`, b.args...)
+		LEFT JOIN (
+			SELECT d.milestone_number,
+				count(*) AS total,
+				count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < `+nowArg+`) AS overdue,
+				count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= `+nowArg+` AND v.approaching_at <= `+nowArg+`) AS approaching,
+				count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < `+stalledBefore+`) AS stalled
+			FROM sale_registers s
+			JOIN v_sale_current_task c ON c.sale_id = s.id
+			JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+			JOIN task_definitions d ON d.task_number = t.task_number
+			LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
+			LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id
+			WHERE s.overall_state = 'active' AND `+where+`
+			GROUP BY d.milestone_number
+		) x ON x.milestone_number = m.milestone_number
+		ORDER BY m.milestone_number`, b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,9 +137,10 @@ func loadMilestoneLoad(ctx context.Context, q querier, f Filter) ([]MilestoneLoa
 	out := []MilestoneLoad{}
 	for rows.Next() {
 		var m MilestoneLoad
-		if err := rows.Scan(&m.Number, &m.Name, &m.ActiveSales); err != nil {
+		if err := rows.Scan(&m.Number, &m.Name, &m.ActiveSales, &m.Overdue, &m.Approaching, &m.Stalled); err != nil {
 			return nil, err
 		}
+		m.OnTime = m.ActiveSales - m.Overdue - m.Approaching - m.Stalled
 		out = append(out, m)
 	}
 	return out, rows.Err()

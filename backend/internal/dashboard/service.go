@@ -98,16 +98,19 @@ func (s *Service) Summary(ctx context.Context, actor auth.Actor, f Filter) (*Sum
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
+	unit := w.unit()
 	var (
-		counts    saleCounts
-		trend     []TrendPoint
-		load      []MilestoneLoad
-		attention []AttentionItem
+		counts, before saleCounts
+		trend          []TrendPoint
+		load           []MilestoneLoad
+		attention      []AttentionItem
 	)
 	err = run(
 		func() (err error) { counts, err = loadSaleCounts(ctx, s.db, w, f); return },
-		func() (err error) { trend, err = loadTrend(ctx, s.db, w, f); return },
-		func() (err error) { load, err = loadMilestoneLoad(ctx, s.db, f); return },
+		func() (err error) { before, err = loadSaleCounts(ctx, s.db, prev, f); return },
+		func() (err error) { trend, err = loadTrend(ctx, s.db, w, f, unit); return },
+		func() (err error) { load, err = loadMilestoneLoad(ctx, s.db, f, now); return },
 		func() (err error) { attention, err = loadAttention(ctx, s.db, f, now); return },
 	)
 	if err != nil {
@@ -137,7 +140,17 @@ func (s *Service) Summary(ctx context.Context, actor auth.Actor, f Filter) (*Sum
 	if list.Items == nil {
 		list.Items = []AttentionItem{}
 	}
-	return &Summary{Period: w.period(), GeneratedAt: now, Kpis: kpis, Trend: trend, Milestones: load, Attention: list}, nil
+	previous := Comparison{
+		Period:            prev.period(),
+		CreatedInPeriod:   before.created,
+		CompletedInPeriod: before.completed,
+		CancelledInPeriod: before.cancelled,
+		ClosingRate:       rate(before.completed, before.cancelled),
+	}
+	return &Summary{
+		Period: w.period(), GeneratedAt: now, Kpis: kpis, Previous: previous,
+		TrendUnit: unit, Trend: trend, Milestones: load, Attention: list,
+	}, nil
 }
 
 // Process is the tab about how the work flows.

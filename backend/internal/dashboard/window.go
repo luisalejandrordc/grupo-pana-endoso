@@ -66,6 +66,57 @@ func resolveWindow(f Filter, now time.Time) (window, error) {
 	return window{from: from, to: to, start: from, end: to.AddDate(0, 0, 1)}, nil
 }
 
+// The time units a trend can be drawn in. The unit follows the length of the period: days for a fortnight or
+// less, weeks up to about four months, months beyond that.
+const (
+	UnitDay   = "day"
+	UnitWeek  = "week"
+	UnitMonth = "month"
+)
+
+// days is how many calendar days the window holds, both ends included.
+func (w window) days() int { return int(w.to.Sub(w.from).Hours()/24) + 1 }
+
+// unit is the time unit that suits the length of the window.
+func (w window) unit() string {
+	switch n := w.days(); {
+	case n <= 14:
+		return UnitDay
+	case n <= 120:
+		return UnitWeek
+	}
+	return UnitMonth
+}
+
+// previous is the window of the same length that ends the day before this one starts, the period a number is
+// compared with.
+func (w window) previous() window {
+	from := w.from.AddDate(0, 0, -w.days())
+	return window{from: from, to: w.from.AddDate(0, 0, -1), start: from, end: w.start}
+}
+
+// buckets lists the first day (YYYY-MM-DD) of every bucket of the given unit that the window touches: each day, each
+// week (they start on Monday) or each month.
+func (w window) buckets(unit string) []string {
+	var out []string
+	switch unit {
+	case UnitDay:
+		for d := w.from; !d.After(w.to); d = d.AddDate(0, 0, 1) {
+			out = append(out, d.Format(dateLayout))
+		}
+	case UnitWeek:
+		d := w.from.AddDate(0, 0, -((int(w.from.Weekday()) + 6) % 7))
+		for ; !d.After(w.to); d = d.AddDate(0, 0, 7) {
+			out = append(out, d.Format(dateLayout))
+		}
+	default:
+		for d := time.Date(w.from.Year(), w.from.Month(), 1, 0, 0, 0, 0, limaZone); !d.After(w.to); d = d.AddDate(0, 1, 0) {
+			out = append(out, d.Format(dateLayout))
+		}
+	}
+	return out
+}
+
 // months lists every month (YYYY-MM) the window touches.
 func (w window) months() []string {
 	var out []string
