@@ -2685,9 +2685,23 @@ export interface components {
       /** Format: date-time */
       generatedAt: string;
       kpis: components["schemas"]["DashboardSummaryKpis"];
+      previous: components["schemas"]["DashboardComparison"];
+      /**
+       * @description Time unit of each trend point, chosen from the length of the period (up to 14 days by day, up to 120 days by week, beyond that by month).
+       * @enum {string}
+       */
+      trendUnit: "day" | "week" | "month";
       trend: components["schemas"]["DashboardTrendPoint"][];
       milestones: components["schemas"]["DashboardMilestoneLoad"][];
       attention: components["schemas"]["DashboardAttentionList"];
+    };
+    /** @description The period figures of the period of the same length that ends the day before this one starts, to compare the current figures with. */
+    DashboardComparison: {
+      period: components["schemas"]["DashboardPeriod"];
+      createdInPeriod: number;
+      completedInPeriod: number;
+      cancelledInPeriod: number;
+      closingRate: number | null;
     };
     DashboardSummaryKpis: {
       /** @description Snapshot of today. */
@@ -2706,18 +2720,27 @@ export interface components {
     };
     DashboardTrendPoint: {
       /**
-       * @description YYYY-MM in Lima time.
-       * @example 2026-11
+       * Format: date
+       * @description First day of the bucket in Lima time: the day itself, the Monday of the week or the first of the month.
        */
-      month: string;
+      start: string;
       created: number;
       completed: number;
       cancelled: number;
     };
+    /** @description The active sales in a milestone today, split by how they are doing. The four parts add up to activeSales. */
     DashboardMilestoneLoad: {
       number: number;
       name: string;
       activeSales: number;
+      /** @description No delay of any kind. */
+      onTime: number;
+      /** @description The task in progress used 80% of its time and is not yet late. */
+      approaching: number;
+      /** @description The task in progress is past its due date. */
+      overdue: number;
+      /** @description The next task could start more than 48 hours ago and nobody started it. */
+      stalled: number;
     };
     DashboardAttentionList: {
       total: number;

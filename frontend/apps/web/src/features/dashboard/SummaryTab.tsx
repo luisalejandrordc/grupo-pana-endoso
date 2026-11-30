@@ -91,7 +91,7 @@ export function SummaryTab({
         );
 
         const milestones = data.milestones.map((m) => ({
-          label: `${m.number}. ${m.name} · ${m.activeSales}`,
+          label: `${m.number}. ${m.name}`,
           onTime: m.onTime,
           approaching: m.approaching,
           overdue: m.overdue,
