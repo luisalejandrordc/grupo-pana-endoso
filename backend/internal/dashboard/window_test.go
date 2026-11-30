@@ -108,3 +108,48 @@ func TestAttentionSortsOverdueFirstThenApproachingThenStalled(t *testing.T) {
 		t.Fatalf("order = %v", got)
 	}
 }
+
+func TestTheTrendUnitFollowsTheLengthOfThePeriod(t *testing.T) {
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	for days, want := range map[int]string{1: UnitDay, 14: UnitDay, 15: UnitWeek, 90: UnitWeek, 120: UnitWeek, 121: UnitMonth, 365: UnitMonth} {
+		to := time.Date(2026, 11, 30, 0, 0, 0, 0, limaZone)
+		w, err := resolveWindow(Filter{From: to.AddDate(0, 0, -(days - 1)).Format(dateLayout), To: "2026-11-30"}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := w.unit(); got != want || w.days() != days {
+			t.Errorf("%d days: unit %q (%d days), want %q", days, got, w.days(), want)
+		}
+	}
+}
+
+func TestPreviousIsThePeriodRightBeforeOfTheSameLength(t *testing.T) {
+	now := time.Date(2026, 11, 22, 15, 0, 0, 0, time.UTC)
+	w, err := resolveWindow(Filter{From: "2026-11-13", To: "2026-11-22"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := w.previous()
+	if got := p.period(); got.From != "2026-11-03" || got.To != "2026-11-12" {
+		t.Fatalf("previous = %+v", got)
+	}
+	if p.days() != w.days() || !p.end.Equal(w.start) {
+		t.Fatalf("the previous period must be as long and end where this one starts: %d days, ends %v", p.days(), p.end)
+	}
+}
+
+func TestBucketsStartOnTheDayTheMondayOrTheFirst(t *testing.T) {
+	now := time.Date(2026, 11, 30, 15, 0, 0, 0, time.UTC)
+	week, _ := resolveWindow(Filter{From: "2026-11-19", To: "2026-11-30"}, now) // a Thursday to a Monday
+	if got := strings.Join(week.buckets(UnitWeek), ","); got != "2026-11-16,2026-11-23,2026-11-30" {
+		t.Errorf("weeks = %s", got)
+	}
+	month, _ := resolveWindow(Filter{From: "2026-08-25", To: "2026-11-22"}, now)
+	if got := strings.Join(month.buckets(UnitMonth), ","); got != "2026-08-01,2026-09-01,2026-10-01,2026-11-01" {
+		t.Errorf("months = %s", got)
+	}
+	day, _ := resolveWindow(Filter{From: "2026-11-28", To: "2026-11-30"}, now)
+	if got := strings.Join(day.buckets(UnitDay), ","); got != "2026-11-28,2026-11-29,2026-11-30" {
+		t.Errorf("days = %s", got)
+	}
+}

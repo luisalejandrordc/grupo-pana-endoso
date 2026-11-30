@@ -173,6 +173,19 @@ func TestSummaryCountsTheAdvisorsOwnSales(t *testing.T) {
 	if len(got.Milestones) != 6 || got.Milestones[0].ActiveSales != 1 {
 		t.Fatalf("milestones = %+v", got.Milestones)
 	}
+	// The sale waiting for its first task is counted as not started, and the parts always add up.
+	if m := got.Milestones[0]; m.Stalled != 1 || m.OnTime != 0 || m.Overdue != 0 || m.Approaching != 0 {
+		t.Fatalf("milestone 1 = %+v", m)
+	}
+	for _, m := range got.Milestones {
+		if m.OnTime+m.Approaching+m.Overdue+m.Stalled != m.ActiveSales {
+			t.Fatalf("milestone %d does not add up: %+v", m.Number, m)
+		}
+	}
+	// 90 days are drawn by week, and nothing happened in the 90 days before.
+	if got.TrendUnit != dashboard.UnitWeek || got.Previous.CreatedInPeriod != 0 || got.Previous.ClosingRate != nil {
+		t.Fatalf("unit = %q, previous = %+v", got.TrendUnit, got.Previous)
+	}
 	var created int
 	for _, p := range got.Trend {
 		created += p.Created

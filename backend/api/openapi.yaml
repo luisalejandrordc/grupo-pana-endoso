@@ -3945,11 +3945,26 @@ components:
         to: { type: string, format: date }
     DashboardSummary:
       type: object
-      required: [period, generatedAt, kpis, trend, milestones, attention]
+      required:
+        [
+          period,
+          generatedAt,
+          kpis,
+          previous,
+          trendUnit,
+          trend,
+          milestones,
+          attention,
+        ]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
         kpis: { $ref: "#/components/schemas/DashboardSummaryKpis" }
+        previous: { $ref: "#/components/schemas/DashboardComparison" }
+        trendUnit:
+          type: string
+          enum: [day, week, month]
+          description: Time unit of each trend point, chosen from the length of the period (up to 14 days by day, up to 120 days by week, beyond that by month).
         trend:
           type: array
           items: { $ref: "#/components/schemas/DashboardTrendPoint" }
@@ -3957,6 +3972,23 @@ components:
           type: array
           items: { $ref: "#/components/schemas/DashboardMilestoneLoad" }
         attention: { $ref: "#/components/schemas/DashboardAttentionList" }
+    DashboardComparison:
+      type: object
+      description: The period figures of the period of the same length that ends the day before this one starts, to compare the current figures with.
+      required:
+        [
+          period,
+          createdInPeriod,
+          completedInPeriod,
+          cancelledInPeriod,
+          closingRate,
+        ]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        createdInPeriod: { type: integer }
+        completedInPeriod: { type: integer }
+        cancelledInPeriod: { type: integer }
+        closingRate: { type: number, nullable: true }
     DashboardSummaryKpis:
       type: object
       required:
@@ -3996,24 +4028,42 @@ components:
           }
     DashboardTrendPoint:
       type: object
-      required: [month, created, completed, cancelled]
+      required: [start, created, completed, cancelled]
       properties:
-        month:
+        start:
           {
             type: string,
-            example: "2026-11",
-            description: "YYYY-MM in Lima time.",
+            format: date,
+            description: "First day of the bucket in Lima time: the day itself, the Monday of the week or the first of the month.",
           }
         created: { type: integer }
         completed: { type: integer }
         cancelled: { type: integer }
     DashboardMilestoneLoad:
       type: object
-      required: [number, name, activeSales]
+      description: The active sales in a milestone today, split by how they are doing. The four parts add up to activeSales.
+      required:
+        [number, name, activeSales, onTime, approaching, overdue, stalled]
       properties:
         number: { type: integer, minimum: 1, maximum: 6 }
         name: { type: string }
         activeSales: { type: integer }
+        onTime: { type: integer, description: No delay of any kind. }
+        approaching:
+          {
+            type: integer,
+            description: The task in progress used 80% of its time and is not yet late.,
+          }
+        overdue:
+          {
+            type: integer,
+            description: The task in progress is past its due date.,
+          }
+        stalled:
+          {
+            type: integer,
+            description: The next task could start more than 48 hours ago and nobody started it.,
+          }
     DashboardAttentionList:
       type: object
       required: [total, items]
