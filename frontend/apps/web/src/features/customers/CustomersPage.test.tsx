@@ -449,16 +449,43 @@ describe("the lookup icon of the document row", () => {
     expect(icon(dialog)).toBeNull();
   });
 
-  it("asks for a valid number instead of calling the server", async () => {
+  it("says a document is not valid in the card under it, like every other result, not as a red error on the field", async () => {
     const { user, dialog } = await openCreate();
-    await user.type(dialog.getByLabelText("Número de documento"), "123");
+    await user.type(dialog.getByLabelText("Número de documento"), "1234567");
+    await user.click(icon(dialog)!);
+
+    const card = await dialog.findByText(
+      "Ingresa un DNI de 8 dígitos para consultarlo.",
+    );
+    expect(card.closest(".check-card")).toHaveClass("check-warn");
+    expect(dialog.getByLabelText("Número de documento")).not.toHaveAttribute(
+      "aria-invalid",
+    );
+    expect(calls.some((c) => c.path === "/customers/lookup")).toBe(false);
+  });
+
+  it("asks for an eleven-digit RUC in the same card for an organization", async () => {
+    const { user, dialog } = await openCreate();
+    await user.selectOptions(
+      dialog.getByLabelText("Tipo de cliente"),
+      "embajada",
+    );
+    await user.type(dialog.getByLabelText("Número de documento"), "2012345");
     await user.click(icon(dialog)!);
     expect(
-      await dialog.findByText(
-        "Ingresa un número de documento válido antes de verificar.",
-      ),
+      await dialog.findByText("Ingresa un RUC de 11 dígitos para consultarlo."),
     ).toBeVisible();
-    expect(calls.some((c) => c.path === "/customers/lookup")).toBe(false);
+  });
+
+  it("takes the card away as soon as the document changes", async () => {
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "1234567");
+    await user.click(icon(dialog)!);
+    await dialog.findByText("Ingresa un DNI de 8 dígitos para consultarlo.");
+    await user.type(dialog.getByLabelText("Número de documento"), "8");
+    expect(
+      dialog.queryByText("Ingresa un DNI de 8 dígitos para consultarlo."),
+    ).toBeNull();
   });
 
   it("shows a spinner while it checks, then fills the names", async () => {
@@ -488,5 +515,238 @@ describe("the lookup icon of the document row", () => {
     );
     expect(await dialog.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
     expect(icon(dialog)).toBeEnabled();
+  });
+});
+
+// ---- knowing that the customer exists, by itself ----
+
+describe("hearing that the customer exists before filling the form", () => {
+  const found = () =>
+    person({
+      id: "11111111-aaaa-bbbb-cccc-0000000000ff",
+      displayName: "Rosa Mendoza",
+    });
+  const existsFor = (documentNumber: string) => (call: Call) =>
+    call.path === "/customers/lookup" &&
+    call.params.get("documentNumber") === documentNumber
+      ? json({ exists: true, access: "full", customer: found() })
+      : undefined;
+  const lookups = () => calls.filter((c) => c.path === "/customers/lookup");
+
+  const openCreate = async () => {
+    const view = renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo cliente/ }),
+    );
+    return { ...view, user, dialog: within(await screen.findByRole("dialog")) };
+  };
+  const typeNumber = async (
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: ReturnType<typeof within>,
+    value: string,
+  ) => {
+    const box = dialog.getByLabelText("Número de documento");
+    await user.clear(box);
+    await user.type(box, value);
+  };
+
+  it("says so by itself, with no button pressed, for a DNI", async () => {
+    override = existsFor("45871236");
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    expect(await dialog.findByText("Rosa Mendoza.")).toBeVisible();
+    expect(dialog.getByText("Este cliente ya está registrado:")).toBeVisible();
+    // A customer that exists is not created again.
+    expect(
+      dialog.getByRole("button", { name: "Crear cliente" }),
+    ).toBeDisabled();
+  });
+
+  it("says so for every type of document, including the ones that cannot be looked up", async () => {
+    const { user, dialog } = await openCreate();
+    for (const [type, number] of [
+      ["CE", "001234567"],
+      ["PAS", "AB123456"],
+      ["CDI", "CD1234567"],
+    ] as const) {
+      override = existsFor(number);
+      await user.selectOptions(
+        dialog.getByLabelText("Tipo de documento"),
+        type,
+      );
+      expect(
+        dialog.queryByRole("button", { name: "Verificar y autocompletar" }),
+      ).toBeNull();
+      await typeNumber(user, dialog, number);
+      expect(await dialog.findByText("Rosa Mendoza.")).toBeVisible();
+      expect(
+        lookups().some(
+          (c) =>
+            c.params.get("documentType") === type &&
+            c.params.get("documentNumber") === number,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("opens the record of the customer that exists", async () => {
+    override = existsFor("45871236");
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await user.click(
+      await dialog.findByRole("button", { name: "Abrir ficha" }),
+    );
+    const record = within(
+      await screen.findByRole("dialog", { name: "Ficha del cliente" }),
+    );
+    expect(record.getByDisplayValue("Lucía")).toBeVisible();
+  });
+
+  it("does not ask while the document is not valid, and asks once when it becomes valid", async () => {
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "4587123");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(lookups()).toHaveLength(0);
+    await user.type(dialog.getByLabelText("Número de documento"), "6");
+    await waitFor(() => expect(lookups()).toHaveLength(1));
+    expect(lookups()[0].params.get("documentNumber")).toBe("45871236");
+  });
+
+  it("does not ask while the document is still being typed", async () => {
+    const { user, dialog } = await openCreate();
+    await user.selectOptions(dialog.getByLabelText("Tipo de documento"), "PAS");
+    // A passport is valid from six characters: every key after that could be a question, and none is.
+    await user.type(
+      dialog.getByLabelText("Número de documento"),
+      "AB123456789",
+    );
+    await waitFor(() => expect(lookups().length).toBeGreaterThan(0));
+    expect(lookups()).toHaveLength(1);
+    expect(lookups()[0].params.get("documentNumber")).toBe("AB123456789");
+  });
+
+  it("remembers the answer: going back to a document already asked about is not asked again", async () => {
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(lookups()).toHaveLength(1));
+    await typeNumber(user, dialog, "45871237");
+    await waitFor(() => expect(lookups()).toHaveLength(2));
+    await typeNumber(user, dialog, "45871236");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(lookups()).toHaveLength(2);
+  });
+
+  it("says nothing when the document is free", async () => {
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(lookups()).toHaveLength(1));
+    expect(dialog.queryByText(/ya está registrado/)).toBeNull();
+    expect(dialog.getByRole("button", { name: "Crear cliente" })).toBeEnabled();
+  });
+
+  it("goes away when the document changes to another that is free", async () => {
+    override = existsFor("45871236");
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await dialog.findByText("Rosa Mendoza.");
+    await typeNumber(user, dialog, "45871237");
+    expect(dialog.queryByText("Rosa Mendoza.")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Crear cliente" })).toBeEnabled();
+  });
+
+  it("tells an advisor the customer exists without opening a record that is not theirs", async () => {
+    override = (call) =>
+      call.path === "/customers/lookup"
+        ? json({
+            exists: true,
+            access: "name_only",
+            brief: {
+              id: "x",
+              displayName: "Rosa Mendoza",
+              customerType: "diplomatico",
+            },
+          })
+        : undefined;
+    const view = renderPage("sales_advisor");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo cliente/ }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    await typeNumber(user, dialog, "45871236");
+    expect(
+      await dialog.findByText(
+        /Este cliente ya está registrado como Rosa Mendoza/,
+      ),
+    ).toBeVisible();
+    expect(dialog.queryByRole("button", { name: "Abrir ficha" })).toBeNull();
+    expect(
+      dialog.getByRole("button", { name: "Crear cliente" }),
+    ).toBeDisabled();
+    view.unmount();
+  });
+
+  it("says when it could not check, without blocking, since saving checks again", async () => {
+    override = (call) =>
+      call.path === "/customers/lookup"
+        ? apiError(
+            429,
+            "LOOKUP_RATE_LIMITED",
+            "Hiciste demasiadas consultas. Espera un momento.",
+          )
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    expect(
+      await dialog.findByText(
+        /Hiciste demasiadas consultas.*se validará al guardar/,
+      ),
+    ).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Crear cliente" })).toBeEnabled();
+  });
+
+  it("does not look for the customer again when the icon is pressed after it was found", async () => {
+    override = existsFor("45871236");
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await dialog.findByText("Rosa Mendoza.");
+    await user.click(
+      dialog.getByRole("button", { name: "Verificar y autocompletar" }),
+    );
+    expect(lookups()).toHaveLength(1);
+    expect(calls.some((c) => c.path === "/lookups/identity")).toBe(false);
+  });
+
+  it("uses the answer it already has when the icon is pressed for a free document", async () => {
+    override = (call) =>
+      call.path === "/lookups/identity"
+        ? json({
+            documentType: "DNI",
+            documentNumber: "45871236",
+            source: "provider",
+            firstName: "LUIS ALBERTO",
+            lastName: "QUISPE HUAMÁN",
+          })
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await typeNumber(user, dialog, "45871236");
+    await waitFor(() => expect(lookups()).toHaveLength(1));
+    await user.click(
+      dialog.getByRole("button", { name: "Verificar y autocompletar" }),
+    );
+    expect(await dialog.findByDisplayValue("LUIS ALBERTO")).toBeVisible();
+    // Asked about once, not once by itself and again by the icon.
+    expect(lookups()).toHaveLength(1);
+  });
+
+  it("does not check the customer whose record is open: it is not a new document", async () => {
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText("Reenviar activación");
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(lookups()).toHaveLength(0);
   });
 });
