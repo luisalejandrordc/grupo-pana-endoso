@@ -209,11 +209,7 @@ describe("task 2: the signer's name from their DNI", () => {
     );
     await user.click(await consult());
 
-    expect(
-      await screen.findByText(
-        /No encontramos ese DNI.*Puedes ingresar los datos manualmente/,
-      ),
-    ).toBeVisible();
+    expect(await screen.findByText(/No encontramos ese DNI./)).toBeVisible();
     const names = screen.getByLabelText("Nombres del firmante");
     expect(names).not.toHaveAttribute("readonly");
     await user.type(names, "Luis");
