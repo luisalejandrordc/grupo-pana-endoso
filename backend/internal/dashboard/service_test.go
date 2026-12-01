@@ -358,12 +358,32 @@ func TestAdvisorsAndSystemTabsAreClosedToTheWrongRoles(t *testing.T) {
 		row.CancelledInPeriod != 1 || row.Commission != "1500.00" || row.PipelineValue != "0.00" {
 		t.Fatalf("advisor row = %+v", row)
 	}
+	// The one sale still in play has not been started, so it is the only one "not started" today, and the four
+	// parts add up to the active sales.
+	if row.ActiveStalled != 1 || row.ActiveOnTime != 0 || row.ActiveApproaching != 0 || row.ActiveOverdue != 0 ||
+		row.ActiveOnTime+row.ActiveApproaching+row.ActiveOverdue+row.ActiveStalled != row.ActiveSales {
+		t.Fatalf("active sales by state = %+v", row)
+	}
+	// The delivered sale: its 13 tasks were completed in time, and its quoted price (30000 + 2500 + 1200.50 + 800)
+	// is the value completed.
+	if row.TasksCompleted != 13 || row.TasksCompletedLate != 0 || row.TasksOnTimeRate == nil || *row.TasksOnTimeRate != 100 ||
+		row.CompletedValue != "34500.50" {
+		t.Fatalf("tasks and completed value = %+v", row)
+	}
 	sys, err := f.dash.System(ctx, f.admin.Actor(), dashboard.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sys.Staff.Admins < 1 || sys.Staff.Managers < 1 || sys.Staff.Advisors < 2 {
 		t.Fatalf("staff = %+v", sys.Staff)
+	}
+	// The failed emails by type always add up to the failed total, and the list is never null.
+	failed := 0
+	for _, ft := range sys.Notifications.FailedByType {
+		failed += ft.Count
+	}
+	if sys.Notifications.FailedByType == nil || failed != sys.Notifications.Failed {
+		t.Fatalf("failed by type = %+v, failed = %d", sys.Notifications.FailedByType, sys.Notifications.Failed)
 	}
 }
 

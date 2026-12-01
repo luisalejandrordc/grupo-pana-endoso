@@ -4403,13 +4403,21 @@ components:
           isActive,
           hasPhoto,
           activeSales,
+          activeOnTime,
+          activeApproaching,
+          activeOverdue,
+          activeStalled,
           createdInPeriod,
           completedInPeriod,
           cancelledInPeriod,
           closingRate,
           medianCycleDays,
           overdueTasks,
+          tasksCompleted,
+          tasksCompletedLate,
+          tasksOnTimeRate,
           pipelineValue,
+          completedValue,
           commission,
         ]
       properties:
@@ -4418,13 +4426,28 @@ components:
         isActive: { type: boolean }
         hasPhoto: { type: boolean }
         activeSales: { type: integer }
+        # Snapshots of today: the four active* parts add up to activeSales. Overdue means the task in progress is
+        # past its due date; approaching, that it used 80% of its time; stalled, that the next task could start
+        # more than 48 hours ago and nobody started it.
+        activeOnTime: { type: integer }
+        activeApproaching: { type: integer }
+        activeOverdue: { type: integer }
+        activeStalled: { type: integer }
         createdInPeriod: { type: integer }
         completedInPeriod: { type: integer }
         cancelledInPeriod: { type: integer }
         closingRate: { type: number, nullable: true }
         medianCycleDays: { type: number, nullable: true }
         overdueTasks: { type: integer }
+        # Tasks completed in the period on the advisor's sales, how many of them were completed past their
+        # deadline, and the percentage completed in time among those that have a recommended duration (null when
+        # none has one).
+        tasksCompleted: { type: integer }
+        tasksCompletedLate: { type: integer }
+        tasksOnTimeRate: { type: number, nullable: true }
         pipelineValue: { $ref: "#/components/schemas/Money" }
+        # Quoted final price of the sales completed in the period.
+        completedValue: { $ref: "#/components/schemas/Money" }
         commission: { $ref: "#/components/schemas/Money" }
     DashboardSystem:
       type: object
@@ -4443,13 +4466,24 @@ components:
             lockedNow: { type: integer }
         notifications:
           type: object
-          required: [pendingNow, oldestPendingAt, sent, failed, skipped]
+          required:
+            [pendingNow, oldestPendingAt, sent, failed, skipped, failedByType]
           properties:
             pendingNow: { type: integer }
             oldestPendingAt: { type: string, format: date-time, nullable: true }
             sent: { type: integer }
             failed: { type: integer }
             skipped: { type: integer }
+            # The failed emails by notification type (sale_assigned, milestone_task_1...), the most frequent first.
+            # Empty when none failed.
+            failedByType:
+              type: array
+              items:
+                type: object
+                required: [type, count]
+                properties:
+                  type: { type: string }
+                  count: { type: integer }
         security:
           type: object
           required:
