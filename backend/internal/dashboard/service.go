@@ -159,17 +159,46 @@ func (s *Service) Process(ctx context.Context, actor auth.Actor, f Filter) (*Pro
 	if err != nil {
 		return nil, err
 	}
-	out := &Process{Period: w.period(), GeneratedAt: now}
+	prev := w.previous()
+	var (
+		cycleN                       int
+		cycle, prevCycle             *float64
+		totals, prevTotals           completionTotals
+		reprocesses, prevReprocesses int
+		tasksStats                   []TaskStats
+	)
 	err = run(
-		func() (err error) { out.CycleTime, err = loadCycleTime(ctx, s.db, w, f); return },
-		func() (err error) { out.ReopenedTasks, err = loadReopenedTasks(ctx, s.db, w, f); return },
-		func() (err error) { out.Tasks, err = loadTaskStats(ctx, s.db, w, f); return },
-		func() (err error) { out.Cancellations, err = loadCancellations(ctx, s.db, w, f); return },
+		func() (err error) { tasksStats, err = loadTaskStats(ctx, s.db, w, f, now); return },
+		func() (err error) { totals, err = loadCompletionTotals(ctx, s.db, w, f); return },
+		func() (err error) { cycleN, cycle, err = loadCycleTime(ctx, s.db, w, f); return },
+		func() (err error) { reprocesses, err = loadReprocesses(ctx, s.db, w, f); return },
+		func() (err error) { prevTotals, err = loadCompletionTotals(ctx, s.db, prev, f); return },
+		func() (err error) { _, prevCycle, err = loadCycleTime(ctx, s.db, prev, f); return },
+		func() (err error) { prevReprocesses, err = loadReprocesses(ctx, s.db, prev, f); return },
 	)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &Process{
+		Period: w.period(), GeneratedAt: now,
+		Kpis: ProcessKpis{
+			TasksCompleted:  totals.completed,
+			CycleSampleSize: cycleN,
+			CycleMedianDays: cycle,
+			OnTimeTasks:     totals.onTime,
+			LateTasks:       totals.late,
+			OnTimeRate:      rate(totals.onTime, totals.late),
+			Reprocesses:     reprocesses,
+		},
+		Previous: ProcessPrevious{
+			Period:          prev.period(),
+			TasksCompleted:  prevTotals.completed,
+			CycleMedianDays: prevCycle,
+			OnTimeRate:      rate(prevTotals.onTime, prevTotals.late),
+			Reprocesses:     prevReprocesses,
+		},
+		Tasks: tasksStats,
+	}, nil
 }
 
 // temperatureOrder is how the three temperatures are always listed.

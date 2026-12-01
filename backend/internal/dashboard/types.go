@@ -128,61 +128,69 @@ type AttentionItem struct {
 
 // --- process ---
 
-// Process is the tab about how the work flows: timings, bottlenecks, SLA compliance and cancellations.
+// Process is the tab about how the work flows: pace, deadline compliance, rework, and where tasks wait and work.
 type Process struct {
-	Period        Period        `json:"period"`
-	GeneratedAt   time.Time     `json:"generatedAt"`
-	CycleTime     CycleTime     `json:"cycleTime"`
-	ReopenedTasks int           `json:"reopenedTasks"`
-	Tasks         []TaskStats   `json:"tasks"`
-	Cancellations Cancellations `json:"cancellations"`
+	Period      Period          `json:"period"`
+	GeneratedAt time.Time       `json:"generatedAt"`
+	Kpis        ProcessKpis     `json:"kpis"`
+	Previous    ProcessPrevious `json:"previous"`
+	Tasks       []TaskStats     `json:"tasks"`
 }
 
-// CycleTime is how long a whole operation took, from creating the sale to completing it, for the sales
-// completed in the period.
-type CycleTime struct {
-	SampleSize int      `json:"sampleSize"`
-	MedianDays *float64 `json:"medianDays"`
-	P90Days    *float64 `json:"p90Days"`
+// ProcessKpis are the headline numbers of the period.
+type ProcessKpis struct {
+	// TasksCompleted counts every task completed in the period, with or without a deadline.
+	TasksCompleted int `json:"tasksCompleted"`
+	// CycleSampleSize is the sales completed in the period, and CycleMedianDays how long they took from being
+	// created to being completed.
+	CycleSampleSize int      `json:"cycleSampleSize"`
+	CycleMedianDays *float64 `json:"cycleMedianDays"`
+	// OnTimeTasks and LateTasks split the completed tasks that have a deadline: before it (early or already past
+	// 80% of the time) or after it. OnTimeRate is the share completed on time.
+	OnTimeTasks int      `json:"onTimeTasks"`
+	LateTasks   int      `json:"lateTasks"`
+	OnTimeRate  *float64 `json:"onTimeRate"`
+	// Reprocesses counts the tasks that were reopened or corrected after being completed, once each.
+	Reprocesses int `json:"reprocesses"`
 }
 
-// TaskStats is one of the 13 tasks. ActiveSales is a snapshot; the rest follow the period (tasks completed in it).
+// ProcessPrevious is the same figures for the previous period, to compare with.
+type ProcessPrevious struct {
+	Period          Period   `json:"period"`
+	TasksCompleted  int      `json:"tasksCompleted"`
+	CycleMedianDays *float64 `json:"cycleMedianDays"`
+	OnTimeRate      *float64 `json:"onTimeRate"`
+	Reprocesses     int      `json:"reprocesses"`
+}
+
+// ActiveLoad is the active sales whose current task is a given one, split by how they are doing (the same
+// rules as the attention list). A snapshot of today.
+type ActiveLoad struct {
+	Total       int `json:"total"`
+	OnTime      int `json:"onTime"`
+	Approaching int `json:"approaching"`
+	Overdue     int `json:"overdue"`
+	Stalled     int `json:"stalled"`
+}
+
+// TaskStats is one of the 13 tasks. Active is a snapshot; the rest follow the period (tasks completed in it).
 type TaskStats struct {
-	Number            int    `json:"number"`
-	Name              string `json:"name"`
-	Milestone         int    `json:"milestone"`
-	RecommendedHours  *int   `json:"recommendedHours"` // null when the task has no SLA
-	ActiveSales       int    `json:"activeSales"`
-	CompletedInPeriod int    `json:"completedInPeriod"`
+	Number            int        `json:"number"`
+	Name              string     `json:"name"`
+	Milestone         int        `json:"milestone"`
+	RecommendedHours  *int       `json:"recommendedHours"` // null when the task has no deadline
+	Active            ActiveLoad `json:"active"`
+	CompletedInPeriod int        `json:"completedInPeriod"`
 	// MedianWorkHours is started to completed; MedianWaitHours is eligible to started (time spent waiting for
 	// someone to begin).
 	MedianWorkHours *float64 `json:"medianWorkHours"`
 	MedianWaitHours *float64 `json:"medianWaitHours"`
-	// OnTime counts completions in the early or approaching phase, Late the overdue ones. Tasks without an
-	// SLA have neither.
-	OnTime     int      `json:"onTime"`
-	Late       int      `json:"late"`
-	OnTimeRate *float64 `json:"onTimeRate"`
-}
-
-// Cancellations are the sales cancelled in the period.
-type Cancellations struct {
-	Total      int             `json:"total"`
-	ByCategory []CategoryCount `json:"byCategory"`
-	ByTask     []TaskCount     `json:"byTask"`
-}
-
-// CategoryCount is cancellations of one reason.
-type CategoryCount struct {
-	Category string `json:"category"`
-	Count    int    `json:"count"`
-}
-
-// TaskCount is cancellations that happened while a given task was the current one.
-type TaskCount struct {
-	Number int    `json:"number"`
-	Name   string `json:"name"`
-	Count  int    `json:"count"`
+	// Early are completions before 80% of the time, Approaching those after 80% but before the deadline and Late
+	// those after it. Tasks without a deadline have none of them.
+	Early       int      `json:"early"`
+	Approaching int      `json:"approaching"`
+	Late        int      `json:"late"`
+	OnTimeRate  *float64 `json:"onTimeRate"`
 }
 
 // --- market ---

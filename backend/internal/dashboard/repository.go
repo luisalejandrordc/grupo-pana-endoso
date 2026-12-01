@@ -104,6 +104,24 @@ func loadTrend(ctx context.Context, q querier, w window, f Filter, unit string) 
 	return out, rows.Err()
 }
 
+// activeTaskJoins starts from every active sale and its current task (with its deadline and eligibility), the
+// base of every "how are the active sales doing" count. It needs the sale filter in the WHERE.
+const activeTaskJoins = `FROM sale_registers s
+	JOIN v_sale_current_task c ON c.sale_id = s.id
+	JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+	LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
+	LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id`
+
+// activeStatusSQL counts, over the rows of activeTaskJoins, the sales and how many of them are overdue,
+// approaching their deadline or stalled. The rest are on time. These are the rules of the attention list, in one
+// place, so every screen that splits the active sales agrees with it.
+func activeStatusSQL(now, stalledBefore string) string {
+	return `count(*) AS total,
+		count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < ` + now + `) AS overdue,
+		count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= ` + now + ` AND v.approaching_at <= ` + now + `) AS approaching,
+		count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < ` + stalledBefore + `) AS stalled`
+}
+
 // loadMilestoneLoad counts the active sales in each of the six milestones and how each is doing. A sale is in
 // the milestone of its current task, and is classed by that task with the same rules as the attention list.
 func loadMilestoneLoad(ctx context.Context, q querier, f Filter, now time.Time) ([]MilestoneLoad, error) {
@@ -115,17 +133,9 @@ func loadMilestoneLoad(ctx context.Context, q querier, f Filter, now time.Time) 
 			coalesce(x.total, 0), coalesce(x.overdue, 0), coalesce(x.approaching, 0), coalesce(x.stalled, 0)
 		FROM milestone_definitions m
 		LEFT JOIN (
-			SELECT d.milestone_number,
-				count(*) AS total,
-				count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < `+nowArg+`) AS overdue,
-				count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= `+nowArg+` AND v.approaching_at <= `+nowArg+`) AS approaching,
-				count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < `+stalledBefore+`) AS stalled
-			FROM sale_registers s
-			JOIN v_sale_current_task c ON c.sale_id = s.id
-			JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+			SELECT d.milestone_number, `+activeStatusSQL(nowArg, stalledBefore)+`
+			`+activeTaskJoins+`
 			JOIN task_definitions d ON d.task_number = t.task_number
-			LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
-			LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id
 			WHERE s.overall_state = 'active' AND `+where+`
 			GROUP BY d.milestone_number
 		) x ON x.milestone_number = m.milestone_number
@@ -223,57 +233,81 @@ func sortAttention(items []AttentionItem) {
 
 // --- process ---
 
-func loadCycleTime(ctx context.Context, q querier, w window, f Filter) (CycleTime, error) {
-	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
-	where := f.where(&b, "s")
-	days := epochIn("s.completed_at - s.created_at", "86400.0")
-	var c CycleTime
-	err := q.QueryRow(ctx, `SELECT count(*),
-			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+days+`),
-			percentile_cont(0.9) WITHIN GROUP (ORDER BY `+days+`)
-		FROM sale_registers s
-		WHERE s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where, b.args...).Scan(&c.SampleSize, &c.MedianDays, &c.P90Days)
-	c.MedianDays, c.P90Days = round1(c.MedianDays), round1(c.P90Days)
-	return c, err
-}
-
-// loadReopenedTasks counts the completed tasks that were reopened in the period, the plainest sign of rework.
-func loadReopenedTasks(ctx context.Context, q querier, w window, f Filter) (int, error) {
+// loadCycleTime is how long the sales completed in the window took, from being created to being completed: how
+// many there were and the median in days.
+func loadCycleTime(ctx context.Context, q querier, w window, f Filter) (int, *float64, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	where := f.where(&b, "s")
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM audit_logs l JOIN sale_registers s ON s.id = l.sale_id
-		WHERE l.entity_type = 'task_instance' AND l.action = 'REOPENED'
+	var median *float64
+	err := q.QueryRow(ctx, `SELECT count(*),
+			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+epochIn("s.completed_at - s.created_at", "86400.0")+`)
+		FROM sale_registers s
+		WHERE s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where, b.args...).Scan(&n, &median)
+	return n, round1(median), err
+}
+
+// loadReprocesses counts the tasks that were reopened or corrected after being completed during the window, each
+// task once however many times it was touched. Reopening a completed sale also logs an event on the sale itself,
+// which is not counted: only the events on the tasks are.
+func loadReprocesses(ctx context.Context, q querier, w window, f Filter) (int, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(DISTINCT l.entity_id) FROM audit_logs l JOIN sale_registers s ON s.id = l.sale_id
+		WHERE l.entity_type = 'task_instance' AND l.action IN ('REOPENED', 'CORRECTED')
 			AND l.created_at >= `+from+` AND l.created_at < `+to+` AND `+where, b.args...).Scan(&n)
 	return n, err
 }
 
-// loadTaskStats returns one row per task. ActiveSales counts the active sales whose current task it is;
-// the other numbers come from the tasks completed in the period.
-func loadTaskStats(ctx context.Context, q querier, w window, f Filter) ([]TaskStats, error) {
+// completionTotals are the tasks completed in a window: all of them, and the ones with a deadline split into
+// completed before it and after it.
+type completionTotals struct{ completed, onTime, late int }
+
+func loadCompletionTotals(ctx context.Context, q querier, w window, f Filter) (completionTotals, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var c completionTotals
+	err := q.QueryRow(ctx, `SELECT count(*),
+			count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')),
+			count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue'))
+		FROM task_instances t JOIN sale_registers s ON s.id = t.sale_id
+		WHERE t.status = 'completed' AND t.completed_at >= `+from+` AND t.completed_at < `+to+` AND `+where, b.args...).
+		Scan(&c.completed, &c.onTime, &c.late)
+	return c, err
+}
+
+// loadTaskStats returns one row per task. Active splits the active sales whose current task it is by how they are
+// doing; the other numbers come from the tasks completed in the window.
+func loadTaskStats(ctx context.Context, q querier, w window, f Filter, now time.Time) ([]TaskStats, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
 	work := epochIn("t.completed_at - t.started_at", "3600.0")
 	wait := epochIn("t.started_at - e.eligible_at", "3600.0")
 	rows, err := q.Query(ctx, `SELECT d.task_number, d.name_es, d.milestone_number, d.recommended_duration_hours,
-			coalesce(act.n, 0), coalesce(st.completed, 0), st.median_work, st.median_wait,
-			coalesce(st.on_time, 0), coalesce(st.late, 0)
+			coalesce(act.total, 0), coalesce(act.overdue, 0), coalesce(act.approaching, 0), coalesce(act.stalled, 0),
+			coalesce(st.completed, 0), st.median_work, st.median_wait,
+			coalesce(st.early, 0), coalesce(st.approaching, 0), coalesce(st.late, 0)
 		FROM task_definitions d
 		LEFT JOIN (
-			SELECT c.current_task_number AS task_number, count(*) AS n
-			FROM sale_registers s JOIN v_sale_current_task c ON c.sale_id = s.id
+			SELECT t.task_number, `+activeStatusSQL(nowArg, stalledBefore)+`
+			`+activeTaskJoins+`
 			WHERE s.overall_state = 'active' AND `+where+`
-			GROUP BY 1
+			GROUP BY t.task_number
 		) act ON act.task_number = d.task_number
 		LEFT JOIN (
 			SELECT t.task_number, count(*) AS completed,
 				percentile_cont(0.5) WITHIN GROUP (ORDER BY `+work+`) AS median_work,
 				percentile_cont(0.5) WITHIN GROUP (ORDER BY `+wait+`)
 					FILTER (WHERE e.eligible_at IS NOT NULL AND t.started_at >= e.eligible_at) AS median_wait,
-				count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')) AS on_time,
+				count(*) FILTER (WHERE t.completion_phase = 'early') AS early,
+				count(*) FILTER (WHERE t.completion_phase = 'in_approaching') AS approaching,
 				count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue')) AS late
 			FROM task_instances t
 			JOIN sale_registers s ON s.id = t.sale_id
@@ -289,62 +323,17 @@ func loadTaskStats(ctx context.Context, q querier, w window, f Filter) ([]TaskSt
 	out := []TaskStats{}
 	for rows.Next() {
 		var t TaskStats
-		if err := rows.Scan(&t.Number, &t.Name, &t.Milestone, &t.RecommendedHours, &t.ActiveSales, &t.CompletedInPeriod,
-			&t.MedianWorkHours, &t.MedianWaitHours, &t.OnTime, &t.Late); err != nil {
+		if err := rows.Scan(&t.Number, &t.Name, &t.Milestone, &t.RecommendedHours,
+			&t.Active.Total, &t.Active.Overdue, &t.Active.Approaching, &t.Active.Stalled,
+			&t.CompletedInPeriod, &t.MedianWorkHours, &t.MedianWaitHours, &t.Early, &t.Approaching, &t.Late); err != nil {
 			return nil, err
 		}
+		t.Active.OnTime = t.Active.Total - t.Active.Overdue - t.Active.Approaching - t.Active.Stalled
 		t.MedianWorkHours, t.MedianWaitHours = round1(t.MedianWorkHours), round1(t.MedianWaitHours)
 		if t.RecommendedHours != nil {
-			t.OnTimeRate = rate(t.OnTime, t.Late)
+			t.OnTimeRate = rate(t.Early+t.Approaching, t.Late)
 		}
 		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Cancellations, error) {
-	out := Cancellations{ByCategory: []CategoryCount{}, ByTask: []TaskCount{}}
-
-	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
-	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*) FROM sale_registers s
-		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
-		GROUP BY 1 ORDER BY 2 DESC, 1`, b.args...)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var c CategoryCount
-		if err := rows.Scan(&c.Category, &c.Count); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.Total += c.Count
-		out.ByCategory = append(out.ByCategory, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-
-	var b2 builder
-	from, to = b2.ts(w.start), b2.ts(w.end)
-	where = f.where(&b2, "s")
-	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*) FROM sale_registers s
-		JOIN task_definitions d ON d.task_number = s.cancelled_at_task_number
-		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
-		GROUP BY 1, 2 ORDER BY 1`, b2.args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c TaskCount
-		if err := rows.Scan(&c.Number, &c.Name, &c.Count); err != nil {
-			return out, err
-		}
-		out.ByTask = append(out.ByTask, c)
 	}
 	return out, rows.Err()
 }
