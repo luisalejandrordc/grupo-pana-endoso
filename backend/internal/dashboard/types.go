@@ -296,21 +296,34 @@ type Advisors struct {
 	Items       []AdvisorRow `json:"items"`
 }
 
-// AdvisorRow is one advisor.
+// AdvisorRow is one advisor. ActiveSales and the four Active* parts are snapshots of today (the parts add up to
+// ActiveSales and use the same rules as the milestone chart of the summary); the rest follow the period.
 type AdvisorRow struct {
 	AdvisorID         uuid.UUID `json:"advisorId"`
 	Name              string    `json:"name"`
 	IsActive          bool      `json:"isActive"`
 	HasPhoto          bool      `json:"hasPhoto"`
 	ActiveSales       int       `json:"activeSales"`
+	ActiveOnTime      int       `json:"activeOnTime"`
+	ActiveApproaching int       `json:"activeApproaching"`
+	ActiveOverdue     int       `json:"activeOverdue"`
+	ActiveStalled     int       `json:"activeStalled"`
 	CreatedInPeriod   int       `json:"createdInPeriod"`
 	CompletedInPeriod int       `json:"completedInPeriod"`
 	CancelledInPeriod int       `json:"cancelledInPeriod"`
 	ClosingRate       *float64  `json:"closingRate"`
 	MedianCycleDays   *float64  `json:"medianCycleDays"`
 	OverdueTasks      int       `json:"overdueTasks"`
-	PipelineValue     string    `json:"pipelineValue"`
-	Commission        string    `json:"commission"`
+	// TasksCompleted are the tasks completed in the period on the advisor's sales. TasksCompletedLate are the
+	// ones completed past their deadline. TasksOnTimeRate is the share completed in time (early or approaching,
+	// but not overdue) among those that have a recommended duration; null when none of them has one.
+	TasksCompleted     int      `json:"tasksCompleted"`
+	TasksCompletedLate int      `json:"tasksCompletedLate"`
+	TasksOnTimeRate    *float64 `json:"tasksOnTimeRate"`
+	PipelineValue      string   `json:"pipelineValue"`
+	// CompletedValue is the quoted final price of the sales completed in the period.
+	CompletedValue string `json:"completedValue"`
+	Commission     string `json:"commission"`
 }
 
 // --- system ---
@@ -340,6 +353,14 @@ type NotificationStats struct {
 	Sent            int        `json:"sent"`
 	Failed          int        `json:"failed"`
 	Skipped         int        `json:"skipped"`
+	// FailedByType splits Failed by notification type, the most frequent first. It is empty when none failed.
+	FailedByType []FailedType `json:"failedByType"`
+}
+
+// FailedType is the failed emails of one notification type (sale_assigned, milestone_task_1...).
+type FailedType struct {
+	Type  string `json:"type"`
+	Count int    `json:"count"`
 }
 
 // SecurityStats counts employee sign-in events in the period.

@@ -269,21 +269,28 @@ func (s *Service) Advisors(ctx context.Context, actor auth.Actor, f Filter) (*Ad
 		return nil, err
 	}
 	var (
-		rows    []AdvisorRow
-		overdue map[uuid.UUID]int
+		rows   []AdvisorRow
+		health map[uuid.UUID]advisorHealth
+		tasks  map[uuid.UUID]advisorTasks
 	)
 	err = run(
 		func() (err error) { rows, err = loadAdvisorRows(ctx, s.db, w, f); return },
-		func() (err error) { overdue, err = loadOverdueByAdvisor(ctx, s.db, f, now); return },
+		func() (err error) { health, err = loadHealthByAdvisor(ctx, s.db, f, now); return },
+		func() (err error) { tasks, err = loadTasksByAdvisor(ctx, s.db, w, f); return },
 	)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]AdvisorRow, 0, len(rows))
 	for _, r := range rows {
-		r.OverdueTasks = overdue[r.AdvisorID]
+		h, t := health[r.AdvisorID], tasks[r.AdvisorID]
+		r.OverdueTasks = h.overdue
+		r.ActiveOverdue, r.ActiveApproaching, r.ActiveStalled = h.overdue, h.approaching, h.stalled
+		r.ActiveOnTime = max(0, h.total-h.overdue-h.approaching-h.stalled)
+		r.TasksCompleted, r.TasksCompletedLate = t.completed, t.late
+		r.TasksOnTimeRate = rate(t.onTime, t.late)
 		// An advisor with no sale in play and nothing in the period would only add an empty row.
-		if r.ActiveSales == 0 && r.CreatedInPeriod == 0 && r.CompletedInPeriod == 0 && r.CancelledInPeriod == 0 {
+		if r.ActiveSales == 0 && r.CreatedInPeriod == 0 && r.CompletedInPeriod == 0 && r.CancelledInPeriod == 0 && r.TasksCompleted == 0 {
 			continue
 		}
 		items = append(items, r)

@@ -550,6 +550,7 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 			count(*) FILTER (WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+`),
 			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+epochIn("s.completed_at - s.created_at", "86400.0")+`) FILTER (WHERE `+completed+`),
 			`+money("f.quoted_final_price", "s.overall_state = 'active' AND t1.id IS NOT NULL")+`,
+			`+money("f.quoted_final_price", completed)+`,
 			`+money("f.final_commission", completed)+`
 		FROM sale_registers s
 		JOIN employees a ON a.id = s.assigned_advisor_id
@@ -565,7 +566,7 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 	for rows.Next() {
 		var r AdvisorRow
 		if err := rows.Scan(&r.AdvisorID, &r.Name, &r.IsActive, &r.HasPhoto, &r.ActiveSales, &r.CreatedInPeriod,
-			&r.CompletedInPeriod, &r.CancelledInPeriod, &r.MedianCycleDays, &r.PipelineValue, &r.Commission); err != nil {
+			&r.CompletedInPeriod, &r.CancelledInPeriod, &r.MedianCycleDays, &r.PipelineValue, &r.CompletedValue, &r.Commission); err != nil {
 			return nil, err
 		}
 		r.MedianCycleDays = round1(r.MedianCycleDays)
@@ -575,27 +576,76 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 	return out, rows.Err()
 }
 
-// loadOverdueByAdvisor counts, per advisor, the tasks in progress that are past their due date today.
-func loadOverdueByAdvisor(ctx context.Context, q querier, f Filter, now time.Time) (map[uuid.UUID]int, error) {
+// advisorHealth is how the active sales of one advisor are doing today. The four parts and OnTime add up to Total.
+type advisorHealth struct{ total, overdue, approaching, stalled int }
+
+// loadHealthByAdvisor classes the active sales of every advisor by the state of their current task, with the
+// same rules as loadMilestoneLoad and loadAttention: overdue (the task in progress is past its due date),
+// approaching (it used 80% of its time and is not late yet) and stalled (the next task could start more than
+// stalledAfter ago and nobody started it). Everything else is on time.
+func loadHealthByAdvisor(ctx context.Context, q querier, f Filter, now time.Time) (map[uuid.UUID]advisorHealth, error) {
 	var b builder
 	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id, count(*) FROM task_instances t
-		JOIN sale_registers s ON s.id = t.sale_id
-		WHERE t.status = 'in_progress' AND t.due_date < `+nowArg+` AND s.overall_state = 'active' AND `+where+`
+	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id,
+			count(*),
+			count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < `+nowArg+`),
+			count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= `+nowArg+` AND v.approaching_at <= `+nowArg+`),
+			count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < `+stalledBefore+`)
+		FROM sale_registers s
+		JOIN v_sale_current_task c ON c.sale_id = s.id
+		JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+		LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
+		LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id
+		WHERE s.overall_state = 'active' AND `+where+`
 		GROUP BY 1`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[uuid.UUID]int{}
+	out := map[uuid.UUID]advisorHealth{}
 	for rows.Next() {
 		var id uuid.UUID
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
+		var h advisorHealth
+		if err := rows.Scan(&id, &h.total, &h.overdue, &h.approaching, &h.stalled); err != nil {
 			return nil, err
 		}
-		out[id] = n
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
+// advisorTasks is the tasks completed in the period on the sales of one advisor.
+type advisorTasks struct{ completed, onTime, late int }
+
+// loadTasksByAdvisor counts, per advisor, the tasks completed in the period. A task completed in the early or
+// approaching phase was on time and one completed overdue was late; tasks without a recommended duration have
+// neither phase, so they count as completed but never weigh on the on-time rate.
+func loadTasksByAdvisor(ctx context.Context, q querier, w window, f Filter) (map[uuid.UUID]advisorTasks, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id,
+			count(*),
+			count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')),
+			count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue'))
+		FROM task_instances t
+		JOIN sale_registers s ON s.id = t.sale_id
+		WHERE t.status = 'completed' AND t.completed_at >= `+from+` AND t.completed_at < `+to+` AND `+where+`
+		GROUP BY 1`, b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]advisorTasks{}
+	for rows.Next() {
+		var id uuid.UUID
+		var t advisorTasks
+		if err := rows.Scan(&id, &t.completed, &t.onTime, &t.late); err != nil {
+			return nil, err
+		}
+		out[id] = t
 	}
 	return out, rows.Err()
 }
@@ -620,7 +670,7 @@ func loadNotificationStats(ctx context.Context, q querier, w window) (Notificati
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	inPeriod := "created_at >= " + from + " AND created_at < " + to
-	var n NotificationStats
+	n := NotificationStats{FailedByType: []FailedType{}}
 	err := q.QueryRow(ctx, `SELECT
 			count(*) FILTER (WHERE status = 'pending'),
 			min(created_at) FILTER (WHERE status = 'pending'),
@@ -628,7 +678,28 @@ func loadNotificationStats(ctx context.Context, q querier, w window) (Notificati
 			count(*) FILTER (WHERE status = 'failed' AND `+inPeriod+`),
 			count(*) FILTER (WHERE status = 'skipped' AND `+inPeriod+`)
 		FROM notification_logs`, b.args...).Scan(&n.PendingNow, &n.OldestPendingAt, &n.Sent, &n.Failed, &n.Skipped)
-	return n, err
+	if err != nil || n.Failed == 0 {
+		return n, err
+	}
+
+	// The failed ones, by kind of email, so an admin can tell which flow is breaking.
+	var b2 builder
+	from, to = b2.ts(w.start), b2.ts(w.end)
+	rows, err := q.Query(ctx, `SELECT notification_type::text, count(*) FROM notification_logs
+		WHERE status = 'failed' AND created_at >= `+from+` AND created_at < `+to+`
+		GROUP BY 1 ORDER BY 2 DESC, 1`, b2.args...)
+	if err != nil {
+		return n, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t FailedType
+		if err := rows.Scan(&t.Type, &t.Count); err != nil {
+			return n, err
+		}
+		n.FailedByType = append(n.FailedByType, t)
+	}
+	return n, rows.Err()
 }
 
 func loadSecurityStats(ctx context.Context, q querier, w window) (SecurityStats, error) {
