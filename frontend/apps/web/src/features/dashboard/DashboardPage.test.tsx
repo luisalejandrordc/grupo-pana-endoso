@@ -77,6 +77,71 @@ function makeSummary() {
   };
 }
 
+const DEADLINES: Record<number, number> = {
+  2: 72,
+  3: 288,
+  7: 240,
+  8: 288,
+  9: 720,
+  10: 360,
+};
+const TASK_NAMES = [
+  "Cotización",
+  "Debida Diligencia",
+  "Liquidación",
+  "Pago a Grupo Pana",
+  "Pago a Toyota",
+  "Facturación",
+  "Documentos Endosados",
+  "Trámite Aduanero",
+  "Trámite de Liberación",
+  "Inscripción",
+  "Transferencia",
+  "Equipamiento",
+  "Entrega",
+];
+
+function makeProcess() {
+  return {
+    period: { from: "2026-08-25", to: "2026-11-22" },
+    generatedAt: "2026-11-22T15:00:00Z",
+    kpis: {
+      tasksCompleted: 140,
+      cycleSampleSize: 19,
+      cycleMedianDays: 52.3,
+      onTimeTasks: 61,
+      lateTasks: 14,
+      onTimeRate: 81.3,
+      reprocesses: 6,
+    },
+    previous: {
+      period: { from: "2026-05-27", to: "2026-08-24" },
+      tasksCompleted: 120,
+      cycleMedianDays: 58.1,
+      onTimeRate: 78.4,
+      reprocesses: 9,
+    },
+    tasks: TASK_NAMES.map((name, i) => {
+      const number = i + 1;
+      const hours = DEADLINES[number] ?? null;
+      return {
+        number,
+        name,
+        milestone: 1,
+        recommendedHours: hours,
+        active: { total: 2, onTime: 1, approaching: 0, overdue: 1, stalled: 0 },
+        completedInPeriod: 10,
+        medianWorkHours: 12.5,
+        medianWaitHours: 30,
+        early: hours ? 5 : 0,
+        approaching: hours ? 3 : 0,
+        late: hours ? 2 : 0,
+        onTimeRate: hours ? 80 : null,
+      };
+    }),
+  };
+}
+
 const finance = {
   period: { from: "2026-08-25", to: "2026-11-22" },
   generatedAt: "2026-11-22T15:00:00Z",
@@ -177,6 +242,7 @@ beforeEach(() => {
             )
           : json(makeSummary());
       if (path === "/dashboard/finance") return json(finance);
+      if (path === "/dashboard/process") return json(makeProcess());
       return json(
         { error: { code: "ROUTE_NOT_FOUND", message: "Ruta no encontrada." } },
         404,
@@ -353,5 +419,124 @@ describe("DashboardPage", () => {
     failSummary = false;
     await user.click(screen.getByRole("button", { name: /Reintentar/ }));
     expect(await screen.findByText("Ventas activas")).toBeInTheDocument();
+  });
+});
+
+describe("DashboardPage, process tab", () => {
+  const open = async () => {
+    renderPage("sales_manager", "/dashboard?tab=process");
+    await screen.findByText("Tareas completadas");
+  };
+  const card = (label: string) =>
+    screen
+      .getByText(label, { selector: ".kpi-label" })
+      .closest(".kpi") as HTMLElement;
+
+  it("shows four cards in a deliberate order: volume, compliance, speed and rework", async () => {
+    await open();
+    const labels = [...document.querySelectorAll(".kpi-label")].map(
+      (e) => e.textContent,
+    );
+    expect(labels).toEqual([
+      "Tareas completadas",
+      "Plazos cumplidos",
+      "Ciclo completo",
+      "Reprocesos",
+    ]);
+    expect(screen.queryByText("Ciclo completo (p90)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tareas reabiertas")).not.toBeInTheDocument();
+  });
+
+  it("explains every card and compares each one with the previous period", async () => {
+    await open();
+    expect(screen.getAllByRole("tooltip")).toHaveLength(4);
+    // Completed tasks: 140 against 120, neither good nor bad.
+    expect(
+      within(card("Tareas completadas")).getByText("140"),
+    ).toBeInTheDocument();
+    expect(
+      within(card("Tareas completadas")).getByText("+16,7 %", { exact: false }),
+    ).toBeInTheDocument();
+    expect(card("Tareas completadas").querySelector(".delta")).toHaveClass(
+      "is-flat",
+    );
+    // Compliance is a rate, so it moves in percentage points: 81,3 against 78,4 is better.
+    expect(
+      within(card("Plazos cumplidos")).getByText("81,3 %"),
+    ).toBeInTheDocument();
+    expect(
+      within(card("Plazos cumplidos")).getByText("+2,9 pp", { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      within(card("Plazos cumplidos")).getByText("Antes: 78,4 %"),
+    ).toBeInTheDocument();
+    expect(card("Plazos cumplidos").querySelector(".delta")).toHaveClass(
+      "is-good",
+    );
+    expect(
+      within(card("Plazos cumplidos")).getByText("61 de 75 tareas con plazo"),
+    ).toBeInTheDocument();
+    // Cycle time: a shorter cycle is better.
+    expect(
+      within(card("Ciclo completo")).getByText("52,3 d"),
+    ).toBeInTheDocument();
+    expect(
+      within(card("Ciclo completo")).getByText("Antes: 58,1 d"),
+    ).toBeInTheDocument();
+    expect(card("Ciclo completo").querySelector(".delta")).toHaveClass(
+      "is-good",
+    );
+    // Rework: fewer is better.
+    expect(within(card("Reprocesos")).getByText("6")).toBeInTheDocument();
+    expect(card("Reprocesos").querySelector(".delta")).toHaveClass("is-good");
+  });
+
+  it("switches the bottleneck card between the sales per task and the times", async () => {
+    const user = userEvent.setup();
+    await open();
+    const tabs = within(
+      screen.getByRole("tablist", { name: "Vista del cuello de botella" }),
+    );
+    expect(tabs.getByRole("tab", { name: "Ventas por tarea" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByText(/Ventas en curso por tarea actual/),
+    ).toBeInTheDocument();
+    await user.click(tabs.getByRole("tab", { name: "Tiempos" }));
+    expect(tabs.getByRole("tab", { name: "Tiempos" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByText(/La marca negra es el plazo recomendado/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Espera antes de iniciar")).toBeInTheDocument();
+  });
+
+  it("summarizes the deadlines by task, only for tasks that have one, with a total", async () => {
+    await open();
+    const table = screen.getByRole("table");
+    const rows = within(table).getAllByRole("row");
+    // Header, six tasks with a deadline, and the total.
+    expect(rows).toHaveLength(8);
+    expect(within(table).getByText("8. Trámite Aduanero")).toBeInTheDocument();
+    expect(within(table).queryByText("1. Cotización")).not.toBeInTheDocument();
+    const total = rows[rows.length - 1];
+    expect(within(total).getByText("61")).toBeInTheDocument();
+    expect(within(total).getByText("14")).toBeInTheDocument();
+    expect(within(total).getByText("81,3 %")).toBeInTheDocument();
+  });
+
+  it("no longer has the cancellation charts or the table of times", async () => {
+    await open();
+    expect(
+      screen.queryByText("Cancelaciones por motivo"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Cancelaciones por tarea"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Tiempos por tarea")).not.toBeInTheDocument();
   });
 });
