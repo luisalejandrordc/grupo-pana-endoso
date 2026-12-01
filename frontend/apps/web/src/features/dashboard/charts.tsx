@@ -307,6 +307,8 @@ export function TimeChart({
 }) {
   const maxRecommended = Math.max(0, ...data.map((r) => r.recommended ?? 0));
   const height = Math.max(160, data.length * 36 + 40);
+  const rowHeight = (height - 40) / Math.max(data.length, 1);
+  const tickOffset = rowHeight / 2;
   return (
     <>
       <Frame summary={summary} height={height}>
@@ -330,7 +332,17 @@ export function TimeChart({
             dataKey="label"
             width={230}
             scale="band"
-            tick={axis}
+            tick={({ x, y, payload }) => (
+              <text
+                x={x}
+                y={y + tickOffset}
+                textAnchor="end"
+                dominantBaseline="middle"
+                {...axis}
+              >
+                {payload.value}
+              </text>
+            )}
             tickLine={false}
             axisLine={{ stroke: grid }}
             interval={0}
