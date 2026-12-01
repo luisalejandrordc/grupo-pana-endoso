@@ -110,3 +110,45 @@ export function bucketTitle(start: string, unit: TrendUnit): string {
       }).format(new Date(`${start}T00:00:00Z`));
   }
 }
+
+/**
+ * The milestone each customer email belongs to, by the task that triggers it (the same seven tasks the backend
+ * notifies on). Task 11 and task 13 are both in the last milestone.
+ */
+const milestoneOfTask: Record<number, number> = {
+  1: 1,
+  3: 2,
+  6: 3,
+  7: 4,
+  10: 5,
+  11: 6,
+  13: 6,
+};
+
+const emailTypeLabels: Record<string, string> = {
+  employee_activation: "Activación de colaborador",
+  employee_activated: "Cuenta de colaborador activada",
+  employee_password_reset: "Restablecer contraseña (colaborador)",
+  customer_activation: "Activación de cliente",
+  customer_activated: "Cuenta de cliente activada",
+  customer_password_reset: "Restablecer contraseña (cliente)",
+  sale_created: "Venta creada (cliente)",
+  sale_assigned: "Venta asignada (asesor)",
+  sale_unassigned: "Venta reasignada (asesor anterior)",
+  advisor_changed: "Cambio de asesor (cliente)",
+  sla_warning: "Aviso de plazo por vencer",
+  sla_overdue_reminder: "Recordatorio de tarea con retraso",
+};
+
+/** A kind of email as people read it: "Hito 1 · Tarea 1", "Venta reasignada (asesor anterior)". An unknown kind shows as it is. */
+export function emailTypeLabel(type: string): string {
+  const task = /^milestone_task_(\d+)$/.exec(type);
+  if (task) {
+    const number = Number(task[1]);
+    const milestone = milestoneOfTask[number];
+    return milestone
+      ? `Hito ${milestone} · Tarea ${number}`
+      : `Tarea ${number}`;
+  }
+  return emailTypeLabels[type] ?? type;
+}

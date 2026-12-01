@@ -186,12 +186,66 @@ const finance = {
   ],
 };
 
+const advisors = {
+  period: { from: "2026-08-25", to: "2026-11-22" },
+  generatedAt: "2026-11-22T15:00:00Z",
+  items: [
+    {
+      advisorId: ADVISOR,
+      name: "Ana Rojas",
+      isActive: true,
+      hasPhoto: false,
+      activeSales: 6,
+      activeOnTime: 3,
+      activeApproaching: 1,
+      activeOverdue: 1,
+      activeStalled: 1,
+      createdInPeriod: 8,
+      completedInPeriod: 4,
+      cancelledInPeriod: 1,
+      closingRate: 80,
+      medianCycleDays: 21.5,
+      overdueTasks: 1,
+      tasksCompleted: 37,
+      tasksCompletedLate: 5,
+      tasksOnTimeRate: 84.4,
+      pipelineValue: "69001.00",
+      completedValue: "138002.00",
+      commission: "6000.00",
+    },
+  ],
+};
+
+/** The system tab, with the failed emails by type as the test sets them. */
+function makeSystem(failedByType: { type: string; count: number }[]) {
+  return {
+    period: { from: "2026-08-25", to: "2026-11-22" },
+    generatedAt: "2026-11-22T15:00:00Z",
+    staff: { admins: 1, managers: 1, advisors: 3, inactive: 0, lockedNow: 0 },
+    notifications: {
+      pendingNow: 0,
+      oldestPendingAt: null,
+      sent: 10,
+      failed: failedByType.reduce((n, f) => n + f.count, 0),
+      skipped: 0,
+      failedByType,
+    },
+    security: {
+      successfulLogins: 20,
+      failedLogins: 2,
+      lockedAttempts: 1,
+      passwordResets: 0,
+    },
+  };
+}
+
 interface Call {
   path: string;
   params: URLSearchParams;
 }
 let calls: Call[];
 let failSummary: boolean;
+let failedEmails: { type: string; count: number }[];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -202,6 +256,7 @@ const json = (body: unknown, status = 200) =>
 beforeEach(() => {
   calls = [];
   failSummary = false;
+  failedEmails = [];
   // jsdom has no ResizeObserver, which the charts use to measure themselves.
   vi.stubGlobal(
     "ResizeObserver",
@@ -243,6 +298,8 @@ beforeEach(() => {
           : json(makeSummary());
       if (path === "/dashboard/finance") return json(finance);
       if (path === "/dashboard/process") return json(makeProcess());
+      if (path === "/dashboard/advisors") return json(advisors);
+      if (path === "/dashboard/system") return json(makeSystem(failedEmails));
       return json(
         { error: { code: "ROUTE_NOT_FOUND", message: "Ruta no encontrada." } },
         404,
@@ -419,6 +476,112 @@ describe("DashboardPage", () => {
     failSummary = false;
     await user.click(screen.getByRole("button", { name: /Reintentar/ }));
     expect(await screen.findByText("Ventas activas")).toBeInTheDocument();
+  });
+
+  it("renames and extends the team table with the task and value columns", async () => {
+    renderPage("sales_manager", "/dashboard?tab=advisors");
+    const header = await screen.findByRole("columnheader", { name: "Cierre" });
+    const table = header.closest("table") as HTMLElement;
+    const names = within(table)
+      .getAllByRole("columnheader")
+      .map((th) => th.textContent);
+    expect(names).toEqual([
+      "Asesor",
+      "En curso",
+      "Creadas",
+      "Completadas",
+      "Canceladas",
+      "Cierre",
+      "Ciclo",
+      "Con retraso",
+      "Tareas completadas",
+      "Tareas con retraso",
+      "Tareas a tiempo",
+      "Valor en curso",
+      "Valor completado",
+      "Comisión",
+    ]);
+    const row = within(table)
+      .getByRole("link", { name: /Ana Rojas/ })
+      .closest("tr") as HTMLElement;
+    expect(within(row).getByText("37")).toBeInTheDocument();
+    expect(within(row).getByText("84,4 %")).toBeInTheDocument();
+    expect(within(row).getByText(/138[,\s]?002[.,]00/)).toBeInTheDocument();
+  });
+
+  it("merges the advisors charts into one panel with a menu to switch what it plots", async () => {
+    const user = userEvent.setup();
+    renderPage("sales_manager", "/dashboard?tab=advisors");
+    expect(
+      await screen.findByRole("heading", { name: "Ventas por asesor" }),
+    ).toBeInTheDocument();
+    // It opens on the active sales, split by how they are doing.
+    expect(
+      screen.getByRole("img", {
+        name: /Ana Rojas, 3 en plazo, 1 por vencer, 1 con retraso, 1 sin iniciar/,
+      }),
+    ).toBeInTheDocument();
+
+    const menu = screen.getByRole("button", {
+      name: "Cambiar lo que muestra el gráfico",
+    });
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Completadas y canceladas" }),
+    );
+    expect(
+      screen.getByRole("img", {
+        name: /Ana Rojas, 4 completadas, 1 canceladas/,
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Ciclo y comisión" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Ciclo (mediana, en días)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Comisión total" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the access events as a plain section, without the panel around them", async () => {
+    renderPage("system_admin", "/dashboard?tab=system");
+    const heading = await screen.findByRole("heading", {
+      name: "Ingresos de colaboradores",
+    });
+    expect(heading).toHaveClass("dash-section");
+    expect(heading.closest(".panel")).toBeNull();
+    expect(
+      screen.queryByText("Eventos de acceso en el periodo"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Ingresos correctos")).toBeInTheDocument();
+  });
+
+  it("charts the failed emails by type, and hides the chart when none failed", async () => {
+    failedEmails = [
+      { type: "sale_unassigned", count: 2 },
+      { type: "milestone_task_1", count: 1 },
+    ];
+    renderPage("system_admin", "/dashboard?tab=system");
+    expect(
+      await screen.findByRole("heading", { name: "Correos fallidos por tipo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", {
+        name: /Venta reasignada \(asesor anterior\), 2; Hito 1 · Tarea 1, 1/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not draw the failed emails chart when no email failed", async () => {
+    renderPage("system_admin", "/dashboard?tab=system");
+    await screen.findByRole("heading", { name: "Ingresos de colaboradores" });
+    expect(
+      screen.queryByRole("heading", { name: "Correos fallidos por tipo" }),
+    ).not.toBeInTheDocument();
   });
 });
 
