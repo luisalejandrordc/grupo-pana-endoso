@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { Badge, InitialsTile, Menu, formatMoneyText } from "@endosoflow/ui";
 import { ChartCard, Freshness, TabBody } from "./components";
 import { RowChart, color } from "./charts";
-import { daysText, percent } from "./labels";
+import { amountText, daysText, percent } from "./labels";
 import { useAdvisorTable } from "./queries";
 import type { AdvisorRow, DashboardParams } from "./api";
 
 /** What the advisors chart can show. One panel, one menu: the three views share the same rows and shape. */
-type View = "active" | "closed" | "cycle";
+type View = "active" | "closed" | "cycle" | "commission";
 
 const views: Record<View, { menu: string; subtitle: string }> = {
   active: {
@@ -20,12 +20,16 @@ const views: Record<View, { menu: string; subtitle: string }> = {
     subtitle: "En el periodo",
   },
   cycle: {
-    menu: "Ciclo y comisión",
+    menu: "Ciclo (mediana)",
+    subtitle: "Días desde la creación hasta completar la venta, en el periodo",
+  },
+  commission: {
+    menu: "Comisión total",
     subtitle: "Ventas completadas en el periodo",
   },
 };
 
-const viewOrder: View[] = ["active", "closed", "cycle"];
+const viewOrder: View[] = ["active", "closed", "cycle", "commission"];
 
 const money = (value: unknown) => formatMoneyText(String(value ?? ""));
 const days = (value: unknown) =>
@@ -135,41 +139,35 @@ function AdvisorsChart({ items }: { items: AdvisorRow[] }) {
         />
       )}
       {view === "cycle" && (
-        <div className="chart-pair">
-          <div>
-            <h3>Ciclo (mediana, en días)</h3>
-            <RowChart
-              data={cycle}
-              labelWidth={150}
-              allowDecimals
-              format={days}
-              tickFormat={compactDays}
-              summary={`Ciclo mediano por asesor: ${cycle
-                .map((a) => `${a.label}, ${days(a.days)}`)
-                .join("; ")}`}
-              series={[{ key: "days", label: "Ciclo", color: color.created }]}
-            />
-          </div>
-          <div>
-            <h3>Comisión total</h3>
-            <RowChart
-              data={commission}
-              labelWidth={150}
-              format={money}
-              tickFormat={compactMoney}
-              summary={`Comisión total por asesor: ${commission
-                .map((a) => `${a.label}, ${money(a.commission)}`)
-                .join("; ")}`}
-              series={[
-                {
-                  key: "commission",
-                  label: "Comisión",
-                  color: color.completed,
-                },
-              ]}
-            />
-          </div>
-        </div>
+        <RowChart
+          data={cycle}
+          labelWidth={170}
+          allowDecimals
+          format={days}
+          tickFormat={compactDays}
+          summary={`Ciclo mediano por asesor: ${cycle
+            .map((a) => `${a.label}, ${days(a.days)}`)
+            .join("; ")}`}
+          series={[{ key: "days", label: "Ciclo", color: color.created }]}
+        />
+      )}
+      {view === "commission" && (
+        <RowChart
+          data={commission}
+          labelWidth={170}
+          format={money}
+          tickFormat={compactMoney}
+          summary={`Comisión total por asesor: ${commission
+            .map((a) => `${a.label}, ${money(a.commission)}`)
+            .join("; ")}`}
+          series={[
+            {
+              key: "commission",
+              label: "Comisión",
+              color: color.completed,
+            },
+          ]}
+        />
       )}
     </ChartCard>
   );
@@ -190,34 +188,44 @@ export function AdvisorsTab({ params }: { params: DashboardParams }) {
             emptyText="Ningún asesor tiene ventas con estos filtros."
           >
             <div className="table-scroll">
-              <table className="table">
+              <table className="table advisors-table">
                 <thead>
+                  <tr className="group-head">
+                    <th rowSpan={2}>Asesor</th>
+                    <th className="num" colSpan={6}>
+                      Ventas
+                    </th>
+                    <th className="num" colSpan={3}>
+                      Tareas
+                    </th>
+                    <th className="num" colSpan={3}>
+                      Finanzas (USD)
+                    </th>
+                  </tr>
                   <tr>
-                    <th>Asesor</th>
                     <th className="num">En curso</th>
                     <th className="num">Creadas</th>
                     <th className="num">Completadas</th>
                     <th className="num">Canceladas</th>
                     <th className="num">Cierre</th>
                     <th className="num">Ciclo</th>
-                    <th className="num">Con retraso</th>
                     <th
                       className="num"
                       title="Tareas completadas en el periodo"
                     >
-                      Tareas completadas
+                      Completadas
                     </th>
                     <th
                       className="num"
                       title="Tareas completadas después de su plazo"
                     >
-                      Tareas con retraso
+                      Con retraso
                     </th>
                     <th
                       className="num"
                       title="Porcentaje de tareas completadas dentro de su plazo, entre las que tienen duración recomendada"
                     >
-                      Tareas a tiempo
+                      A tiempo
                     </th>
                     <th className="num">Valor en curso</th>
                     <th
@@ -250,13 +258,6 @@ export function AdvisorsTab({ params }: { params: DashboardParams }) {
                       <td className="num">{a.cancelledInPeriod}</td>
                       <td className="num">{percent(a.closingRate)}</td>
                       <td className="num">{daysText(a.medianCycleDays)}</td>
-                      <td className="num">
-                        {a.overdueTasks > 0 ? (
-                          <Badge tone="late">{a.overdueTasks}</Badge>
-                        ) : (
-                          0
-                        )}
-                      </td>
                       <td className="num">{a.tasksCompleted}</td>
                       <td className="num">
                         {a.tasksCompletedLate > 0 ? (
@@ -266,13 +267,9 @@ export function AdvisorsTab({ params }: { params: DashboardParams }) {
                         )}
                       </td>
                       <td className="num">{percent(a.tasksOnTimeRate)}</td>
-                      <td className="num">
-                        {formatMoneyText(a.pipelineValue)}
-                      </td>
-                      <td className="num">
-                        {formatMoneyText(a.completedValue)}
-                      </td>
-                      <td className="num">{formatMoneyText(a.commission)}</td>
+                      <td className="num">{amountText(a.pipelineValue)}</td>
+                      <td className="num">{amountText(a.completedValue)}</td>
+                      <td className="num">{amountText(a.commission)}</td>
                     </tr>
                   ))}
                 </tbody>

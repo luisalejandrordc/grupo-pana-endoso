@@ -138,9 +138,36 @@
   font-size: var(--text-sm);
 }
 
-.chart-frame {
-  padding: 0 var(--space-3);
+/* The row of group names above a table's headings: centered over their columns and set apart by a line. */
+.table .group-head th {
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-left: 1px solid var(--line);
 }
+
+.table .group-head th:first-child {
+  border-left: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+
+/* The team table keeps every figure on one line; when the screen is too narrow the table
+   scrolls sideways instead of squeezing the numbers. */
+.advisors-table td.num,
+.advisors-table th.num {
+  white-space: nowrap;
+}
+
+.chart-frame {
+  padding: 0;
+}
+
+/* .chart-frame { */
+/*   padding: 0 var(--space-3); */
+/* } */
 
 .chart-empty {
   margin: 0;

@@ -152,3 +152,14 @@ export function emailTypeLabel(type: string): string {
   }
   return emailTypeLabels[type] ?? type;
 }
+
+/** An amount from the API ("35000.00") as "35,000.00", with no currency: the column group says it is USD. */
+export function amountText(value: string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  if (Number.isNaN(number)) return value;
+  return number.toLocaleString("es-PE", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
