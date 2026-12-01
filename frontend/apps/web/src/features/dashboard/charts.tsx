@@ -135,7 +135,10 @@ export function ColumnChart({
   );
 }
 
-/** Horizontal bars, one row per label, for rankings and for "where are the sales now". */
+/**
+ * Horizontal bars, one row per label, for rankings and for "where are the sales now". A row may leave a value
+ * null (nothing to measure, like the cycle of an advisor with no completed sale): it then has no bar.
+ */
 export function RowChart({
   data,
   series,
@@ -143,13 +146,21 @@ export function RowChart({
   stacked = false,
   labelWidth = 150,
   rowHeight = 34,
+  format = number,
+  tickFormat = format,
+  allowDecimals = false,
 }: {
-  data: Record<string, string | number>[];
+  data: Record<string, string | number | null>[];
   series: Series[];
   summary: string;
   stacked?: boolean;
   labelWidth?: number;
   rowHeight?: number;
+  /** How a value reads in the tooltip. */
+  format?: (value: unknown) => string;
+  /** How a value reads on the axis; the tooltip's format by default. */
+  tickFormat?: (value: unknown) => string;
+  allowDecimals?: boolean;
 }) {
   const height = Math.max(120, data.length * rowHeight + 36);
   return (
@@ -166,7 +177,8 @@ export function RowChart({
           tick={axis}
           tickLine={false}
           axisLine={false}
-          allowDecimals={false}
+          allowDecimals={allowDecimals}
+          tickFormatter={(v) => tickFormat(v)}
         />
         <YAxis
           type="category"
@@ -178,7 +190,7 @@ export function RowChart({
           interval={0}
         />
         <Tooltip
-          formatter={(v) => number(v)}
+          formatter={(v) => format(v)}
           cursor={{ fill: "var(--surface-3)" }}
         />
         {series.length > 1 && (

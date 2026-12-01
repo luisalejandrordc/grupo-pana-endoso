@@ -2925,13 +2925,21 @@ export interface components {
       isActive: boolean;
       hasPhoto: boolean;
       activeSales: number;
+      activeOnTime: number;
+      activeApproaching: number;
+      activeOverdue: number;
+      activeStalled: number;
       createdInPeriod: number;
       completedInPeriod: number;
       cancelledInPeriod: number;
       closingRate: number | null;
       medianCycleDays: number | null;
       overdueTasks: number;
+      tasksCompleted: number;
+      tasksCompletedLate: number;
+      tasksOnTimeRate: number | null;
       pipelineValue: components["schemas"]["Money"];
+      completedValue: components["schemas"]["Money"];
       commission: components["schemas"]["Money"];
     };
     DashboardSystem: {
@@ -2952,6 +2960,10 @@ export interface components {
         sent: number;
         failed: number;
         skipped: number;
+        failedByType: {
+          type: string;
+          count: number;
+        }[];
       };
       security: {
         successfulLogins: number;

@@ -33,7 +33,7 @@ export function ProcessTab({ params }: { params: DashboardParams }) {
 
         // The sales in progress, by the task they are on and how that task is going.
         const load = data.tasks.map((t) => ({
-          label: `${t.number}. ${t.name} · ${t.active.total}`,
+          label: `${t.number}. ${t.name}`,
           onTime: t.active.onTime,
           approaching: t.active.approaching,
           overdue: t.active.overdue,
