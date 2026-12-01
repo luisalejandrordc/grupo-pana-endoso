@@ -38,3 +38,13 @@ export function shareText(part: number, whole: number): string {
   const value = (part / whole) * 100;
   return `${value.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %`;
 }
+
+/** A difference between two percentages, in percentage points: "+2,9 pp". */
+export function pointsText(diff: number): string {
+  const rounded = Math.round(diff * 10) / 10;
+  const text = new Intl.NumberFormat("es-PE", {
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  }).format(rounded);
+  return `${text} pp`;
+}

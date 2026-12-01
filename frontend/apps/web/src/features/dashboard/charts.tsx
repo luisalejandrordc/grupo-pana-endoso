@@ -3,12 +3,15 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
+  Customized,
   Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
+import { durationText } from "./labels";
 
 /*
  * Every chart is a thin wrapper over Recharts that reads its colors from the design tokens, so the dashboard
@@ -194,5 +197,178 @@ export function RowChart({
         ))}
       </BarChart>
     </Frame>
+  );
+}
+
+// ---- time per task ---------------------------------------------------------------------------------------
+
+export interface TimeRow {
+  label: string;
+  /** What is drawn: zero when there is no data. */
+  wait: number;
+  work: number;
+  /** What is told: null when there is no data. */
+  waitRaw: number | null;
+  workRaw: number | null;
+  /** The recommended duration in hours, null for a task without a deadline. */
+  recommended: number | null;
+  /** Completed tasks the medians come from. */
+  completed: number;
+}
+
+interface AxisLike {
+  scale: ((value: string | number) => number) & { bandwidth?: () => number };
+}
+
+/**
+ * The recommended duration of each task, drawn as a short vertical line across its bar. Every task has its own
+ * deadline, so the line cannot be one for the whole chart: it is placed row by row with the chart's own scales.
+ */
+function RecommendedMarks({
+  rows,
+  xAxisMap,
+  yAxisMap,
+}: {
+  rows: TimeRow[];
+  xAxisMap?: Record<string, AxisLike>;
+  yAxisMap?: Record<string, AxisLike>;
+}) {
+  const x = xAxisMap && Object.values(xAxisMap)[0];
+  const y = yAxisMap && Object.values(yAxisMap)[0];
+  if (!x?.scale || !y?.scale) return null;
+  const band =
+    typeof y.scale.bandwidth === "function" ? y.scale.bandwidth() : 24;
+  return (
+    <g>
+      {rows.map((row) => {
+        if (row.recommended === null) return null;
+        const cx = x.scale(row.recommended);
+        const top = y.scale(row.label);
+        if (!Number.isFinite(cx) || !Number.isFinite(top)) return null;
+        return (
+          <line
+            key={row.label}
+            x1={cx}
+            x2={cx}
+            y1={top + band * 0.08}
+            y2={top + band * 0.92}
+            stroke="var(--ink)"
+            strokeWidth={2.5}
+          >
+            <title>{`Plazo recomendado: ${durationText(row.recommended)}`}</title>
+          </line>
+        );
+      })}
+    </g>
+  );
+}
+
+function TimeTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: { payload: TimeRow }[];
+}) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  return (
+    <div className="chart-tip">
+      <strong>{row.label}</strong>
+      <dl>
+        <dt>Espera (mediana)</dt>
+        <dd>{durationText(row.waitRaw)}</dd>
+        <dt>Trabajo (mediana)</dt>
+        <dd>{durationText(row.workRaw)}</dd>
+        {row.recommended !== null && (
+          <>
+            <dt>Plazo recomendado</dt>
+            <dd>{durationText(row.recommended)}</dd>
+          </>
+        )}
+        <dt>Tareas consideradas</dt>
+        <dd>{row.completed}</dd>
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * Where each task spends its time: the median wait before someone starts it, then the median work until it is
+ * done, stacked in one bar, with a line at the task's recommended duration when it has one. It only covers
+ * completed tasks, because only those have a start and an end.
+ */
+export function TimeChart({
+  data,
+  summary,
+}: {
+  data: TimeRow[];
+  summary: string;
+}) {
+  const maxRecommended = Math.max(0, ...data.map((r) => r.recommended ?? 0));
+  const height = Math.max(160, data.length * 36 + 40);
+  return (
+    <>
+      <Frame summary={summary} height={height}>
+        <ComposedChart
+          data={data}
+          layout="vertical"
+          margin={{ top: 4, right: 16, left: 0, bottom: 0 }}
+          accessibilityLayer
+        >
+          <CartesianGrid stroke={grid} horizontal={false} />
+          <XAxis
+            type="number"
+            domain={[0, (max: number) => Math.max(max, maxRecommended)]}
+            tick={axis}
+            tickLine={false}
+            axisLine={false}
+            tickFormatter={(v) => durationText(v)}
+          />
+          <YAxis
+            type="category"
+            dataKey="label"
+            width={230}
+            scale="band"
+            tick={axis}
+            tickLine={false}
+            axisLine={{ stroke: grid }}
+            interval={0}
+          />
+          <Tooltip
+            content={<TimeTooltip />}
+            cursor={{ fill: "var(--surface-3)" }}
+          />
+          <Bar
+            dataKey="wait"
+            name="Espera (mediana)"
+            stackId="time"
+            fill={color.notStarted}
+            maxBarSize={22}
+          />
+          <Bar
+            dataKey="work"
+            name="Trabajo (mediana)"
+            stackId="time"
+            fill={color.created}
+            maxBarSize={22}
+          />
+          <Customized component={<RecommendedMarks rows={data} />} />
+        </ComposedChart>
+      </Frame>
+      <ul className="chart-legend" aria-hidden="true">
+        <li>
+          <i className="swatch" style={{ background: color.notStarted }} />{" "}
+          Espera antes de iniciar
+        </li>
+        <li>
+          <i className="swatch" style={{ background: color.created }} /> Trabajo
+          hasta completar
+        </li>
+        <li>
+          <i className="swatch swatch-line" /> Plazo recomendado
+        </li>
+      </ul>
+    </>
   );
 }

@@ -2769,48 +2769,62 @@ export interface components {
       period: components["schemas"]["DashboardPeriod"];
       /** Format: date-time */
       generatedAt: string;
-      cycleTime: components["schemas"]["DashboardCycleTime"];
-      reopenedTasks: number;
+      kpis: components["schemas"]["DashboardProcessKpis"];
+      previous: components["schemas"]["DashboardProcessPrevious"];
       tasks: components["schemas"]["DashboardTaskStats"][];
-      cancellations: components["schemas"]["DashboardCancellations"];
     };
-    DashboardCycleTime: {
+    DashboardProcessKpis: {
+      /** @description Every task completed in the period, with or without a deadline. */
+      tasksCompleted: number;
       /** @description Sales completed in the period. */
-      sampleSize: number;
-      medianDays: number | null;
-      p90Days: number | null;
+      cycleSampleSize: number;
+      /** @description Median days from creating a sale to completing it. */
+      cycleMedianDays: number | null;
+      /** @description Completed tasks with a deadline that were completed before it (early or past 80% of the time). */
+      onTimeTasks: number;
+      /** @description Completed tasks with a deadline that were completed after it. */
+      lateTasks: number;
+      /** @description Percentage of the tasks with a deadline completed on time. */
+      onTimeRate: number | null;
+      /** @description Tasks reopened or corrected after being completed, each counted once. */
+      reprocesses: number;
+    };
+    /** @description The same figures for the period of the same length that ends the day before this one starts. */
+    DashboardProcessPrevious: {
+      period: components["schemas"]["DashboardPeriod"];
+      tasksCompleted: number;
+      cycleMedianDays: number | null;
+      onTimeRate: number | null;
+      reprocesses: number;
+    };
+    /** @description Snapshot of today. The active sales whose current task this is, split by how they are doing. The four parts add up to total. */
+    DashboardActiveLoad: {
+      total: number;
+      onTime: number;
+      approaching: number;
+      overdue: number;
+      stalled: number;
     };
     DashboardTaskStats: {
       number: number;
       name: string;
       milestone: number;
-      /** @description Null when the task has no SLA. */
+      /** @description Null when the task has no deadline. */
       recommendedHours: number | null;
-      /** @description Snapshot: active sales whose current task this is. */
-      activeSales: number;
+      active: components["schemas"]["DashboardActiveLoad"];
       completedInPeriod: number;
       /** @description From started to completed. */
       medianWorkHours: number | null;
       /** @description From eligible to started. */
       medianWaitHours: number | null;
-      /** @description Completed in the early or approaching phase. */
-      onTime: number;
-      /** @description Completed overdue. */
+      /** @description Completed before 80% of the time. */
+      early: number;
+      /** @description Completed after 80% of the time but before the deadline. */
+      approaching: number;
+      /** @description Completed after the deadline. */
       late: number;
-      /** @description Percentage; null for tasks without an SLA or without completions. */
+      /** @description Percentage completed on time (early plus approaching); null for tasks without a deadline or without completions. */
       onTimeRate: number | null;
-    };
-    DashboardCancellations: {
-      total: number;
-      byCategory: {
-        category: components["schemas"]["CancellationCategory"];
-        count: number;
-      }[];
-      byTask: {
-        number: number;
-        name: string;
-        count: number;
-      }[];
     };
     DashboardMarket: {
       period: components["schemas"]["DashboardPeriod"];
