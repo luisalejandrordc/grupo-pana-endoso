@@ -259,7 +259,7 @@ func TestFinanceCountsOnlyConfirmedAmounts(t *testing.T) {
 	}
 }
 
-func TestProcessReportsTasksCycleTimeAndCancellations(t *testing.T) {
+func TestProcessReportsPaceComplianceAndWhereTasksWait(t *testing.T) {
 	f := newFx(t)
 	f.scenario()
 	got, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
@@ -269,15 +269,54 @@ func TestProcessReportsTasksCycleTimeAndCancellations(t *testing.T) {
 	if len(got.Tasks) != 13 {
 		t.Fatalf("tasks = %d, want 13", len(got.Tasks))
 	}
-	if got.Tasks[0].CompletedInPeriod != 1 || got.Tasks[0].ActiveSales != 1 || got.Tasks[12].CompletedInPeriod != 1 {
-		t.Fatalf("task 1 = %+v, task 13 = %+v", got.Tasks[0], got.Tasks[12])
+	k := got.Kpis
+	// The delivered sale completed its 13 tasks; the cancelled one never started any and the third has none done.
+	if k.TasksCompleted != 13 || k.CycleSampleSize != 1 || k.CycleMedianDays == nil || k.Reprocesses != 0 {
+		t.Fatalf("kpis = %+v", k)
 	}
-	if got.CycleTime.SampleSize != 1 || got.CycleTime.MedianDays == nil {
-		t.Fatalf("cycle time = %+v", got.CycleTime)
+	// Everything was done at once, long before any deadline, so every task with one was completed early.
+	if k.LateTasks != 0 || k.OnTimeTasks == 0 || k.OnTimeRate == nil || *k.OnTimeRate != 100 {
+		t.Fatalf("compliance = %+v", k)
 	}
-	if got.Cancellations.Total != 1 || got.Cancellations.ByCategory[0].Category != "customer_withdrew" ||
-		len(got.Cancellations.ByTask) != 1 || got.Cancellations.ByTask[0].Number != 1 {
-		t.Fatalf("cancellations = %+v", got.Cancellations)
+	var early, approaching, late int
+	for _, task := range got.Tasks {
+		if task.CompletedInPeriod != 1 {
+			t.Errorf("task %d completed %d times, want 1", task.Number, task.CompletedInPeriod)
+		}
+		if task.RecommendedHours == nil && task.Early+task.Approaching+task.Late != 0 {
+			t.Errorf("task %d has no deadline and cannot be early or late: %+v", task.Number, task)
+		}
+		early, approaching, late = early+task.Early, approaching+task.Approaching, late+task.Late
+	}
+	if early+approaching != k.OnTimeTasks || late != k.LateTasks {
+		t.Fatalf("the tasks (%d on time, %d late) must add up to the totals (%+v)", early+approaching, late, k)
+	}
+	// The sale waiting for its first task is the only active one, and nobody started it in three days.
+	if a := got.Tasks[0].Active; a.Total != 1 || a.Stalled != 1 || a.OnTime != 0 || a.Overdue != 0 || a.Approaching != 0 {
+		t.Fatalf("task 1 active = %+v", a)
+	}
+	if got.Previous.TasksCompleted != 0 || got.Previous.OnTimeRate != nil || got.Previous.CycleMedianDays != nil {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
+}
+
+func TestAReopenedTaskIsARework(t *testing.T) {
+	f := newFx(t)
+	sale := f.newSale(f.advisor)
+	f.advance(sale.ID, f.advisor, 3)
+	before, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
+	if err != nil || before.Kpis.Reprocesses != 0 {
+		t.Fatalf("before: %+v, %v", before, err)
+	}
+	if _, err := f.tasks.Reopen(f.Ctx, f.manager.Actor(), sale.ID, 3, "El cliente pidió corregir un monto."); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kpis.Reprocesses != 1 {
+		t.Fatalf("reprocesses = %d, want 1", got.Kpis.Reprocesses)
 	}
 }
 

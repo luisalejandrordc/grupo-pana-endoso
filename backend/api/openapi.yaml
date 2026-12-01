@@ -4102,25 +4102,83 @@ components:
         waitingSince: { type: string, format: date-time, nullable: true }
     DashboardProcess:
       type: object
-      required:
-        [period, generatedAt, cycleTime, reopenedTasks, tasks, cancellations]
+      required: [period, generatedAt, kpis, previous, tasks]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
-        cycleTime: { $ref: "#/components/schemas/DashboardCycleTime" }
-        reopenedTasks: { type: integer }
+        kpis: { $ref: "#/components/schemas/DashboardProcessKpis" }
+        previous: { $ref: "#/components/schemas/DashboardProcessPrevious" }
         tasks:
           type: array
           items: { $ref: "#/components/schemas/DashboardTaskStats" }
-        cancellations: { $ref: "#/components/schemas/DashboardCancellations" }
-    DashboardCycleTime:
+    DashboardProcessKpis:
       type: object
-      required: [sampleSize, medianDays, p90Days]
+      required:
+        [
+          tasksCompleted,
+          cycleSampleSize,
+          cycleMedianDays,
+          onTimeTasks,
+          lateTasks,
+          onTimeRate,
+          reprocesses,
+        ]
       properties:
-        sampleSize:
+        tasksCompleted:
+          {
+            type: integer,
+            description: "Every task completed in the period, with or without a deadline.",
+          }
+        cycleSampleSize:
           { type: integer, description: Sales completed in the period. }
-        medianDays: { type: number, nullable: true }
-        p90Days: { type: number, nullable: true }
+        cycleMedianDays:
+          {
+            type: number,
+            nullable: true,
+            description: Median days from creating a sale to completing it.,
+          }
+        onTimeTasks:
+          {
+            type: integer,
+            description: Completed tasks with a deadline that were completed before it (early or past 80% of the time).,
+          }
+        lateTasks:
+          {
+            type: integer,
+            description: Completed tasks with a deadline that were completed after it.,
+          }
+        onTimeRate:
+          {
+            type: number,
+            nullable: true,
+            description: Percentage of the tasks with a deadline completed on time.,
+          }
+        reprocesses:
+          {
+            type: integer,
+            description: "Tasks reopened or corrected after being completed, each counted once.",
+          }
+    DashboardProcessPrevious:
+      type: object
+      description: The same figures for the period of the same length that ends the day before this one starts.
+      required:
+        [period, tasksCompleted, cycleMedianDays, onTimeRate, reprocesses]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        tasksCompleted: { type: integer }
+        cycleMedianDays: { type: number, nullable: true }
+        onTimeRate: { type: number, nullable: true }
+        reprocesses: { type: integer }
+    DashboardActiveLoad:
+      type: object
+      description: Snapshot of today. The active sales whose current task this is, split by how they are doing. The four parts add up to total.
+      required: [total, onTime, approaching, overdue, stalled]
+      properties:
+        total: { type: integer }
+        onTime: { type: integer }
+        approaching: { type: integer }
+        overdue: { type: integer }
+        stalled: { type: integer }
     DashboardTaskStats:
       type: object
       required:
@@ -4129,11 +4187,12 @@ components:
           name,
           milestone,
           recommendedHours,
-          activeSales,
+          active,
           completedInPeriod,
           medianWorkHours,
           medianWaitHours,
-          onTime,
+          early,
+          approaching,
           late,
           onTimeRate,
         ]
@@ -4145,13 +4204,9 @@ components:
           {
             type: integer,
             nullable: true,
-            description: Null when the task has no SLA.,
+            description: Null when the task has no deadline.,
           }
-        activeSales:
-          {
-            type: integer,
-            description: "Snapshot: active sales whose current task this is.",
-          }
+        active: { $ref: "#/components/schemas/DashboardActiveLoad" }
         completedInPeriod: { type: integer }
         medianWorkHours:
           {
@@ -4165,40 +4220,19 @@ components:
             nullable: true,
             description: From eligible to started.,
           }
-        onTime:
+        early: { type: integer, description: Completed before 80% of the time. }
+        approaching:
           {
             type: integer,
-            description: Completed in the early or approaching phase.,
+            description: Completed after 80% of the time but before the deadline.,
           }
-        late: { type: integer, description: Completed overdue. }
+        late: { type: integer, description: Completed after the deadline. }
         onTimeRate:
           {
             type: number,
             nullable: true,
-            description: Percentage; null for tasks without an SLA or without completions.,
+            description: Percentage completed on time (early plus approaching); null for tasks without a deadline or without completions.,
           }
-    DashboardCancellations:
-      type: object
-      required: [total, byCategory, byTask]
-      properties:
-        total: { type: integer }
-        byCategory:
-          type: array
-          items:
-            type: object
-            required: [category, count]
-            properties:
-              category: { $ref: "#/components/schemas/CancellationCategory" }
-              count: { type: integer }
-        byTask:
-          type: array
-          items:
-            type: object
-            required: [number, name, count]
-            properties:
-              number: { type: integer, minimum: 1, maximum: 13 }
-              name: { type: string }
-              count: { type: integer }
     DashboardMarket:
       type: object
       required:
