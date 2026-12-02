@@ -4,7 +4,6 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  ComposedChart,
   Customized,
   DefaultTooltipContent,
   Legend,
@@ -201,6 +200,9 @@ export function RowChart({
           tickLine={false}
           axisLine={false}
           allowDecimals={allowDecimals}
+          // Stacked to 100% the axis is a share, 0 to 1; left alone it follows the raw sums and runs past 100 %.
+          domain={share ? [0, 1] : undefined}
+          ticks={share ? [0, 0.25, 0.5, 0.75, 1] : undefined}
           tickFormatter={(v) =>
             share ? `${Math.round(Number(v) * 100)} %` : tickFormat(v)
           }
@@ -371,12 +373,11 @@ export function TimeChart({
 }) {
   const maxRecommended = Math.max(0, ...data.map((r) => r.recommended ?? 0));
   const height = Math.max(160, data.length * 36 + 40);
-  const rowHeight = (height - 40) / Math.max(data.length, 1);
-  const tickOffset = rowHeight / 2;
+  // A BarChart, not a ComposedChart: only the former highlights the hovered row instead of drawing a line.
   return (
     <>
       <Frame summary={summary} height={height}>
-        <ComposedChart
+        <BarChart
           data={data}
           layout="vertical"
           margin={{ top: 4, right: 16, left: 0, bottom: 0 }}
@@ -395,18 +396,7 @@ export function TimeChart({
             type="category"
             dataKey="label"
             width={230}
-            scale="band"
-            tick={({ x, y, payload }) => (
-              <text
-                x={x}
-                y={y + tickOffset}
-                textAnchor="end"
-                dominantBaseline="middle"
-                {...axis}
-              >
-                {payload.value}
-              </text>
-            )}
+            tick={axis}
             tickLine={false}
             axisLine={{ stroke: grid }}
             interval={0}
@@ -430,7 +420,7 @@ export function TimeChart({
             maxBarSize={22}
           />
           <Customized component={<RecommendedMarks rows={data} />} />
-        </ComposedChart>
+        </BarChart>
       </Frame>
       <ul className="chart-legend" aria-hidden="true">
         <li>
