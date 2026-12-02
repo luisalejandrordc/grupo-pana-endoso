@@ -216,8 +216,11 @@ func (s *Service) Market(ctx context.Context, actor auth.Actor, f Filter) (*Mark
 		func() (err error) { out.Models, err = loadMix(ctx, s.db, w, f, groupModels); return },
 		func() (err error) { out.Versions, err = loadMix(ctx, s.db, w, f, groupVersions); return },
 		func() (err error) { out.Colors, err = loadMix(ctx, s.db, w, f, groupColors); return },
+		func() (err error) { out.Categories, err = loadMix(ctx, s.db, w, f, groupCategories); return },
 		func() (err error) { out.CustomerTypes, err = loadMix(ctx, s.db, w, f, groupCustomerTypes); return },
 		func() (err error) { temps, err = loadMix(ctx, s.db, w, f, groupTemperatures); return },
+		func() (err error) { out.Distinct, err = loadDistinct(ctx, s.db, w, f); return },
+		func() (err error) { out.Cancellations, err = loadCancellations(ctx, s.db, w, f); return },
 	)
 	if err != nil {
 		return nil, err

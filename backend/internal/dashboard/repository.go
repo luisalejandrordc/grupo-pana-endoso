@@ -344,6 +344,7 @@ func loadTaskStats(ctx context.Context, q querier, w window, f Filter, now time.
 // package, never input.
 type mixGroup struct {
 	key, label, groupBy string
+	join                string // an extra JOIN on the sales, "" for none
 	limit               int
 }
 
@@ -351,6 +352,7 @@ var (
 	groupModels        = mixGroup{key: "s.vehicle_model_id::text", label: "max(s.vehicle_model_name_snapshot)", groupBy: "s.vehicle_model_id", limit: 8}
 	groupVersions      = mixGroup{key: "s.vehicle_version_id::text", label: "max(s.vehicle_model_name_snapshot || ' ' || s.vehicle_version_name_snapshot)", groupBy: "s.vehicle_version_id", limit: 8}
 	groupColors        = mixGroup{key: "lower(s.vehicle_color_name_snapshot)", label: "min(s.vehicle_color_name_snapshot)", groupBy: "lower(s.vehicle_color_name_snapshot)", limit: 8}
+	groupCategories    = mixGroup{key: "c.category::text", label: "c.category::text", groupBy: "c.category", join: "JOIN vehicle_model_categories c ON c.model_id = s.vehicle_model_id", limit: 8}
 	groupCustomerTypes = mixGroup{key: "s.customer_type_snapshot::text", label: "s.customer_type_snapshot::text", groupBy: "s.customer_type_snapshot"}
 	groupTemperatures  = mixGroup{key: "s.sale_temperature::text", label: "s.sale_temperature::text", groupBy: "s.sale_temperature"}
 )
@@ -363,7 +365,7 @@ func loadMix(ctx context.Context, q querier, w window, f Filter, g mixGroup) ([]
 			count(*) FILTER (WHERE s.overall_state = 'active'),
 			count(*) FILTER (WHERE s.overall_state = 'completed'),
 			count(*) FILTER (WHERE s.overall_state = 'cancelled')
-		FROM sale_registers s
+		FROM sale_registers s ` + g.join + `
 		WHERE s.created_at >= ` + from + ` AND s.created_at < ` + to + ` AND ` + where + `
 		GROUP BY ` + g.groupBy + ` ORDER BY 3 DESC, 2`
 	if g.limit > 0 {
@@ -381,6 +383,69 @@ func loadMix(ctx context.Context, q querier, w window, f Filter, g mixGroup) ([]
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// loadDistinct counts the different models, versions, colors and customers among the sales created in the
+// period. Created, not "in play": an active sale from before the period says nothing about this period's demand,
+// and it is the same set the mix charts show.
+func loadDistinct(ctx context.Context, q querier, w window, f Filter) (MarketDistinct, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var d MarketDistinct
+	err := q.QueryRow(ctx, `SELECT count(DISTINCT s.vehicle_model_id), count(DISTINCT s.vehicle_version_id),
+			count(DISTINCT lower(s.vehicle_color_name_snapshot)), count(DISTINCT s.customer_id)
+		FROM sale_registers s
+		WHERE s.created_at >= `+from+` AND s.created_at < `+to+` AND `+where, b.args...).
+		Scan(&d.Models, &d.Versions, &d.Colors, &d.Customers)
+	return d, err
+}
+
+func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Cancellations, error) {
+	out := Cancellations{ByCategory: []CategoryCount{}, ByTask: []TaskCount{}}
+
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*) FROM sale_registers s
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
+		GROUP BY 1 ORDER BY 2 DESC, 1`, b.args...)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var c CategoryCount
+		if err := rows.Scan(&c.Category, &c.Count); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Total += c.Count
+		out.ByCategory = append(out.ByCategory, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+
+	var b2 builder
+	from, to = b2.ts(w.start), b2.ts(w.end)
+	where = f.where(&b2, "s")
+	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*) FROM sale_registers s
+		JOIN task_definitions d ON d.task_number = s.cancelled_at_task_number
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
+		GROUP BY 1, 2 ORDER BY 1`, b2.args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c TaskCount
+		if err := rows.Scan(&c.Number, &c.Name, &c.Count); err != nil {
+			return out, err
+		}
+		out.ByTask = append(out.ByTask, c)
 	}
 	return out, rows.Err()
 }
