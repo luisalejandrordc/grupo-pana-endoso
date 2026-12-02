@@ -2857,11 +2857,13 @@ export interface components {
       byCategory: {
         category: components["schemas"]["CancellationCategory"];
         count: number;
+        amount: components["schemas"]["Money"];
       }[];
       byTask: {
         number: number;
         name: string;
         count: number;
+        amount: components["schemas"]["Money"];
       }[];
     };
     DashboardMixItem: {
