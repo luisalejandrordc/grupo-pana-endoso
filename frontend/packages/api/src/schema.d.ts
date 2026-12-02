@@ -2833,9 +2833,32 @@ export interface components {
       models: components["schemas"]["DashboardMixItem"][];
       versions: components["schemas"]["DashboardMixItem"][];
       colors: components["schemas"]["DashboardMixItem"][];
+      /** @description The key is a VehicleCategory. A sale counts once per category of its model. */
+      categories: components["schemas"]["DashboardMixItem"][];
       /** @description The key is a CustomerType. */
       customerTypes: components["schemas"]["DashboardMixItem"][];
       temperatures: components["schemas"]["DashboardTemperatureStats"][];
+      distinct: components["schemas"]["DashboardMarketDistinct"];
+      cancellations: components["schemas"]["DashboardCancellations"];
+    };
+    /** @description Different models, versions, colors and customers among the sales created in the period. */
+    DashboardMarketDistinct: {
+      models: number;
+      versions: number;
+      colors: number;
+      customers: number;
+    };
+    DashboardCancellations: {
+      total: number;
+      byCategory: {
+        category: components["schemas"]["CancellationCategory"];
+        count: number;
+      }[];
+      byTask: {
+        number: number;
+        name: string;
+        count: number;
+      }[];
     };
     DashboardMixItem: {
       key: string;

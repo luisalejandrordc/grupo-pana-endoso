@@ -239,6 +239,63 @@ function makeSystem(failedByType: { type: string; count: number }[]) {
   };
 }
 
+const mix = (
+  key: string,
+  label: string,
+  active: number,
+  completed: number,
+  cancelled: number,
+) => ({
+  key,
+  label,
+  total: active + completed + cancelled,
+  active,
+  completed,
+  cancelled,
+});
+
+const market = {
+  period: { from: "2026-08-25", to: "2026-11-22" },
+  generatedAt: "2026-11-22T15:00:00Z",
+  models: [mix("m1", "Corolla Cross", 3, 2, 1)],
+  versions: [mix("v1", "Corolla Cross XEI", 3, 2, 1)],
+  colors: [mix("blanco", "Blanco", 3, 2, 1)],
+  categories: [mix("camioneta", "camioneta", 4, 2, 1)],
+  customerTypes: [mix("embajada", "embajada", 2, 1, 0)],
+  temperatures: [
+    {
+      temperature: "hot",
+      total: 3,
+      active: 1,
+      completed: 1,
+      cancelled: 1,
+      closingRate: 50,
+    },
+    {
+      temperature: "warm",
+      total: 1,
+      active: 1,
+      completed: 0,
+      cancelled: 0,
+      closingRate: null,
+    },
+    {
+      temperature: "cold",
+      total: 0,
+      active: 0,
+      completed: 0,
+      cancelled: 0,
+      closingRate: null,
+    },
+  ],
+  distinct: { models: 4, versions: 7, colors: 5, customers: 9 },
+  cancellations: {
+    total: 2,
+    byCategory: [{ category: "customer_withdrew", count: 2 }],
+    byTask: [{ number: 2, name: "Cotización aceptada", count: 2 }],
+  },
+};
+
 interface Call {
   path: string;
   params: URLSearchParams;
@@ -299,6 +356,7 @@ beforeEach(() => {
       if (path === "/dashboard/finance") return json(finance);
       if (path === "/dashboard/process") return json(makeProcess());
       if (path === "/dashboard/advisors") return json(advisors);
+      if (path === "/dashboard/market") return json(market);
       if (path === "/dashboard/system") return json(makeSystem(failedEmails));
       return json(
         { error: { code: "ROUTE_NOT_FOUND", message: "Ruta no encontrada." } },
@@ -582,6 +640,63 @@ describe("DashboardPage", () => {
     expect(
       screen.queryByRole("heading", { name: "Correos fallidos por tipo" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the market tab with four counts of what was sold and to whom", async () => {
+    renderPage("sales_manager", "/dashboard?tab=market");
+    await screen.findByText("Clientes");
+    const cards = Array.from(document.querySelectorAll(".kpi")).map(
+      (card) => card.textContent,
+    );
+    const hint = "Con ventas creadas en el periodo";
+    expect(cards).toEqual([
+      `Modelos4${hint}`,
+      `Versiones7${hint}`,
+      `Colores5${hint}`,
+      `Clientes9${hint}`,
+    ]);
+    expect(screen.queryByText(/Temperatura alta/)).not.toBeInTheDocument();
+  });
+
+  it("switches the market chart between models, versions, colors and categories", async () => {
+    const user = userEvent.setup();
+    renderPage("sales_manager", "/dashboard?tab=market");
+    expect(
+      await screen.findByRole("heading", { name: "Modelos más vendidos" }),
+    ).toBeInTheDocument();
+    const menu = screen.getByRole("button", {
+      name: "Cambiar lo que muestra el gráfico",
+    });
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Categorías" }),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Categorías más vendidas" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", {
+        name: /Categorías más vendidas: Camioneta, 7 ventas/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the customer types next to the temperature pie, and the cancellations below", async () => {
+    renderPage("sales_manager", "/dashboard?tab=market");
+    expect(
+      await screen.findByRole("heading", { name: "Tipo de cliente" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", {
+        name: "Ventas creadas por temperatura: Alta, 3; Media, 1; Baja, 0",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Cancelaciones por motivo" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Cancelaciones por tarea" }),
+    ).toBeInTheDocument();
   });
 });
 

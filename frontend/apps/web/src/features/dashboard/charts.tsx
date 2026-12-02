@@ -3,9 +3,12 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ComposedChart,
   Customized,
   Legend,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -394,5 +397,38 @@ export function TimeChart({
         </li>
       </ul>
     </>
+  );
+}
+
+/** The share of each part in a whole, as a pie. Parts with nothing in them are left out. */
+export function ShareChart({
+  data,
+  summary,
+  height = 260,
+}: {
+  data: { name: string; value: number; color: string }[];
+  summary: string;
+  height?: number;
+}) {
+  const parts = data.filter((d) => d.value > 0);
+  return (
+    <Frame summary={summary} height={height}>
+      <PieChart>
+        <Pie
+          data={parts}
+          dataKey="value"
+          nameKey="name"
+          outerRadius="78%"
+          stroke="var(--surface)"
+          label={({ percent }) => `${Math.round((percent ?? 0) * 100)} %`}
+        >
+          {parts.map((d) => (
+            <Cell key={d.name} fill={d.color} />
+          ))}
+        </Pie>
+        <Tooltip formatter={(v) => `${number(v)} ventas`} />
+        <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+      </PieChart>
+    </Frame>
   );
 }
