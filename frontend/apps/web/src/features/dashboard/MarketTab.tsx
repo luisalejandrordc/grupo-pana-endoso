@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Menu } from "@endosoflow/ui";
+import { Menu, formatMoneyText } from "@endosoflow/ui";
 import {
   ChartCard,
   Comparison,
@@ -106,11 +106,21 @@ export function MarketTab({ params }: { params: DashboardParams }) {
         const byCategory = data.cancellations.byCategory.map((c) => ({
           label: cancelLabels[c.category],
           count: c.count,
+          amount: c.amount,
         }));
         const byTask = data.cancellations.byTask.map((c) => ({
           label: `${c.number}. ${c.name}`,
           count: c.count,
+          amount: c.amount,
         }));
+        // Under "Ventas", the value of what was lost: the quoted price of the cancelled sales.
+        const cancelledAmount = [
+          {
+            label: "Monto",
+            value: (row: Record<string, string | number | null>) =>
+              formatMoneyText(String(row.amount ?? "0")),
+          },
+        ];
         const created = temperatures.reduce((n, t) => n + t.value, 0);
         const before = data.previous;
         const cards = [
@@ -232,7 +242,8 @@ export function MarketTab({ params }: { params: DashboardParams }) {
                 <RowChart
                   data={byCategory}
                   labelWidth={210}
-                  summary={`Cancelaciones por motivo: ${byCategory.map((c) => `${c.label}, ${c.count}`).join("; ")}`}
+                  extra={cancelledAmount}
+                  summary={`Cancelaciones por motivo: ${byCategory.map((c) => `${c.label}, ${c.count} (${formatMoneyText(c.amount)})`).join("; ")}`}
                   series={[
                     { key: "count", label: "Ventas", color: color.cancelled },
                   ]}
@@ -247,7 +258,8 @@ export function MarketTab({ params }: { params: DashboardParams }) {
                 <RowChart
                   data={byTask}
                   labelWidth={210}
-                  summary={`Cancelaciones por tarea: ${byTask.map((c) => `${c.label}, ${c.count}`).join("; ")}`}
+                  extra={cancelledAmount}
+                  summary={`Cancelaciones por tarea: ${byTask.map((c) => `${c.label}, ${c.count} (${formatMoneyText(c.amount)})`).join("; ")}`}
                   series={[
                     { key: "count", label: "Ventas", color: color.cancelled },
                   ]}

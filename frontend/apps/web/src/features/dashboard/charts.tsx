@@ -6,6 +6,7 @@ import {
   Cell,
   ComposedChart,
   Customized,
+  DefaultTooltipContent,
   Legend,
   Pie,
   PieChart,
@@ -14,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { durationText } from "./labels";
+import { durationText, percent } from "./labels";
 
 /*
  * Every chart is a thin wrapper over Recharts that reads its colors from the design tokens, so the dashboard
@@ -152,6 +153,8 @@ export function RowChart({
   format = number,
   tickFormat = format,
   allowDecimals = false,
+  share = false,
+  extra = [],
 }: {
   data: Record<string, string | number | null>[];
   series: Series[];
@@ -164,14 +167,31 @@ export function RowChart({
   /** How a value reads on the axis; the tooltip's format by default. */
   tickFormat?: (value: unknown) => string;
   allowDecimals?: boolean;
+  /**
+   * Stacks every row to 100%, to compare proportions rather than amounts. The axis then reads in percent and
+   * the tooltip tells each part as "number (percentage of the row)".
+   */
+  share?: boolean;
+  /** More lines for the tooltip, one per entry, under the bars' own: a field of the row told as text. */
+  extra?: {
+    label: string;
+    value: (row: Record<string, string | number | null>) => string;
+  }[];
 }) {
   const height = Math.max(120, data.length * rowHeight + 36);
+  const shareText = (value: unknown, row?: Record<string, unknown>) => {
+    const total = series.reduce((n, s) => n + Number(row?.[s.key] ?? 0), 0);
+    return total > 0
+      ? `${format(value)} (${percent((Number(value) / total) * 100)})`
+      : format(value);
+  };
   return (
     <Frame summary={summary} height={height}>
       <BarChart
         data={data}
         layout="vertical"
         margin={{ top: 4, right: 16, left: 0, bottom: 0 }}
+        stackOffset={share ? "expand" : undefined}
         accessibilityLayer
       >
         <CartesianGrid stroke={grid} horizontal={false} />
@@ -181,7 +201,9 @@ export function RowChart({
           tickLine={false}
           axisLine={false}
           allowDecimals={allowDecimals}
-          tickFormatter={(v) => tickFormat(v)}
+          tickFormatter={(v) =>
+            share ? `${Math.round(Number(v) * 100)} %` : tickFormat(v)
+          }
         />
         <YAxis
           type="category"
@@ -193,7 +215,34 @@ export function RowChart({
           interval={0}
         />
         <Tooltip
-          formatter={(v) => format(v)}
+          formatter={(v, _name, item) =>
+            share
+              ? shareText(v, item?.payload as Record<string, unknown>)
+              : format(v)
+          }
+          content={
+            extra.length === 0
+              ? undefined
+              : (props) => {
+                  const payload = props.payload ?? [];
+                  const row = payload[0]?.payload as
+                    Record<string, string | number | null> | undefined;
+                  const lines = row
+                    ? extra.map((e) => ({
+                        name: e.label,
+                        value: e.value(row),
+                        dataKey: `extra-${e.label}`,
+                        formatter: (v: unknown) => String(v),
+                      }))
+                    : [];
+                  return (
+                    <DefaultTooltipContent
+                      {...props}
+                      payload={[...payload, ...lines] as typeof payload}
+                    />
+                  );
+                }
+          }
           cursor={{ fill: "var(--surface-3)" }}
         />
         {series.length > 1 && (
@@ -205,8 +254,8 @@ export function RowChart({
             dataKey={s.key}
             name={s.label}
             fill={s.color}
-            stackId={stacked ? "all" : undefined}
-            radius={stacked ? 0 : [0, 4, 4, 0]}
+            stackId={stacked || share ? "all" : undefined}
+            radius={stacked || share ? 0 : [0, 4, 4, 0]}
             maxBarSize={22}
           />
         ))}

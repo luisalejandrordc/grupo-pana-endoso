@@ -131,7 +131,7 @@ function makeProcess() {
         recommendedHours: hours,
         active: { total: 2, onTime: 1, approaching: 0, overdue: 1, stalled: 0 },
         completedInPeriod: 10,
-        medianWorkHours: 12.5,
+        medianWorkHours: number === 2 ? 60 : number === 3 ? 300 : 12.5,
         medianWaitHours: 30,
         early: hours ? 5 : 0,
         approaching: hours ? 3 : 0,
@@ -291,8 +291,12 @@ const market = {
   distinct: { models: 4, versions: 7, colors: 5, customers: 9 },
   cancellations: {
     total: 2,
-    byCategory: [{ category: "customer_withdrew", count: 2 }],
-    byTask: [{ number: 2, name: "Cotización aceptada", count: 2 }],
+    byCategory: [
+      { category: "customer_withdrew", count: 2, amount: "41000.00" },
+    ],
+    byTask: [
+      { number: 2, name: "Cotización aceptada", count: 2, amount: "41000.00" },
+    ],
   },
 };
 
@@ -778,28 +782,71 @@ describe("DashboardPage, process tab", () => {
     expect(card("Reprocesos").querySelector(".delta")).toHaveClass("is-good");
   });
 
-  it("switches the bottleneck card between the sales per task and the times", async () => {
+  it("switches the bottleneck card between the sales per task and the times with a dropdown menu", async () => {
     const user = userEvent.setup();
     await open();
-    const tabs = within(
-      screen.getByRole("tablist", { name: "Vista del cuello de botella" }),
-    );
-    expect(tabs.getByRole("tab", { name: "Ventas por tarea" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    const menu = screen.getByRole("button", {
+      name: "Cambiar lo que muestra el gráfico",
+    });
+    expect(menu).toHaveTextContent("Ventas por tarea");
     expect(
       screen.getByText(/Ventas en curso por tarea actual/),
     ).toBeInTheDocument();
-    await user.click(tabs.getByRole("tab", { name: "Tiempos" }));
-    expect(tabs.getByRole("tab", { name: "Tiempos" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await user.click(menu);
+    await user.click(await screen.findByRole("menuitem", { name: "Tiempos" }));
+    expect(menu).toHaveTextContent("Tiempos");
     expect(
       screen.getByText(/La marca negra es el plazo recomendado/),
     ).toBeInTheDocument();
     expect(screen.getByText("Espera antes de iniciar")).toBeInTheDocument();
+  });
+
+  it("shows the deadline compliance on a row of its own, as shares with plain names", async () => {
+    await open();
+    const heading = screen.getByRole("heading", {
+      name: "Cumplimiento de plazos",
+    });
+    expect(heading.closest(".dash-grid")).toBeNull();
+    const chart = screen.getByRole("img", {
+      name: /Cumplimiento de plazos: 2\. Debida Diligencia, 5 en plazo, 3 por vencer, 2 con retraso/,
+    });
+    expect(chart).toBeInTheDocument();
+    expect(chart.getAttribute("aria-label")).not.toMatch(/80 %/);
+  });
+
+  it("compares the working time with the recommended duration, with badges where less is better", async () => {
+    await open();
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual([
+      "Tarea",
+      "Plazo recomendado",
+      "Trabajo (mediana)",
+      "Diferencia",
+      "Diferencia %",
+      "A tiempo",
+      "Con retraso",
+      "% a tiempo",
+    ]);
+    const rowOf = (name: string) =>
+      within(table).getByText(name).closest("tr") as HTMLElement;
+    // 60 h of work against 72 h: 83% of the time, so a warning, and 12 h under.
+    const warn = rowOf("2. Debida Diligencia");
+    expect(within(warn).getByText("3 d")).toBeInTheDocument();
+    expect(within(warn).getByText("2,5 d")).toBeInTheDocument();
+    expect(within(warn).getByText("−12 h")).toHaveClass("badge-warn");
+    expect(within(warn).getByText("−16,7 %")).toHaveClass("badge-warn");
+    // 300 h against 288 h: past the deadline, so late.
+    const late = rowOf("3. Liquidación");
+    expect(within(late).getByText("+12 h")).toHaveClass("badge-late");
+    expect(within(late).getByText("+4,2 %")).toHaveClass("badge-late");
+    // 12,5 h against 288 h: well under 80%, so good.
+    const good = rowOf("8. Trámite Aduanero");
+    expect(within(good).getByText("−11,5 d")).toHaveClass("badge-done");
   });
 
   it("summarizes the deadlines by task, only for tasks that have one, with a total", async () => {

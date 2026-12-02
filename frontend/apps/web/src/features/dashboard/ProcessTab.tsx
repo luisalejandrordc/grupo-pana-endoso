@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Tabs, type TabItem } from "@endosoflow/ui";
+import { Badge, Menu } from "@endosoflow/ui";
 import {
   ChartCard,
   Comparison,
@@ -10,16 +10,32 @@ import {
   TabBody,
 } from "./components";
 import { RowChart, TimeChart, color, type TimeRow } from "./charts";
-import { dayText, daysText, percent } from "./labels";
+import { dayText, daysText, durationText, percent } from "./labels";
 import { useProcess } from "./queries";
 import type { DashboardParams } from "./api";
 
 type View = "sales" | "time";
 
-const views: TabItem<View>[] = [
-  { id: "sales", label: "Ventas por tarea" },
-  { id: "time", label: "Tiempos" },
-];
+const views: Record<View, string> = {
+  sales: "Ventas por tarea",
+  time: "Tiempos",
+};
+
+const viewOrder: View[] = ["sales", "time"];
+
+type Tone = "done" | "warn" | "late";
+
+/**
+ * How the working time of a task compares with its recommended duration. Here less is better, and the same
+ * 80% line as everywhere else applies: up to 80% of the recommended time is good, up to the whole of it is a
+ * warning and beyond it is late.
+ */
+function workTone(work: number, recommended: number): Tone {
+  const used = work / recommended;
+  return used <= 0.8 ? "done" : used <= 1 ? "warn" : "late";
+}
+
+const signOf = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "");
 
 export function ProcessTab({ params }: { params: DashboardParams }) {
   const query = useProcess(params, true);
@@ -135,13 +151,15 @@ export function ProcessTab({ params }: { params: DashboardParams }) {
                   : "Mediana de espera y de trabajo de las tareas completadas en el periodo. La marca negra es el plazo recomendado."
               }
               actions={
-                <Tabs
-                  items={views}
-                  value={view}
-                  onChange={setView}
-                  label="Vista del cuello de botella"
-                  variant="segmented"
-                />
+                <Menu
+                  label="Cambiar lo que muestra el gráfico"
+                  items={viewOrder.map((id) => ({
+                    label: views[id],
+                    onSelect: () => setView(id),
+                  }))}
+                >
+                  {views[view]}
+                </Menu>
               }
               empty={view === "sales" ? !hasLoad : !hasTimes}
               emptyText={
@@ -195,58 +213,106 @@ export function ProcessTab({ params }: { params: DashboardParams }) {
               )}
             </ChartCard>
 
-            <div className="dash-grid dash-grid-wide">
-              <ChartCard
-                title="Cumplimiento de plazos"
-                subtitle="Tareas con plazo recomendado, según cuándo se completaron"
-                empty={!hasCompliance}
-                emptyText="Aún no se completaron tareas con plazo en este periodo."
-              >
-                <RowChart
-                  data={compliance}
-                  stacked
-                  labelWidth={230}
-                  summary={`Cumplimiento de plazos: ${compliance
-                    .map(
-                      (t) =>
-                        `${t.label}, ${t.early} antes del 80 %, ${t.approaching} después del 80 %, ${t.late} con retraso`,
-                    )
-                    .join("; ")}`}
-                  series={[
-                    {
-                      key: "early",
-                      label: "Antes del 80 %",
-                      color: color.onTime,
-                    },
-                    {
-                      key: "approaching",
-                      label: "Después del 80 %",
-                      color: color.approaching,
-                    },
-                    { key: "late", label: "Con retraso", color: color.overdue },
-                  ]}
-                />
-              </ChartCard>
+            <ChartCard
+              title="Cumplimiento de plazos"
+              subtitle="Proporción de tareas con plazo recomendado según cuándo se completaron: en plazo (antes del 80 % del tiempo), por vencer (después del 80 %, pero antes del límite) o con retraso"
+              empty={!hasCompliance}
+              emptyText="Aún no se completaron tareas con plazo en este periodo."
+            >
+              <RowChart
+                data={compliance}
+                stacked
+                share
+                labelWidth={230}
+                summary={`Cumplimiento de plazos: ${compliance
+                  .map(
+                    (t) =>
+                      `${t.label}, ${t.early} en plazo, ${t.approaching} por vencer, ${t.late} con retraso`,
+                  )
+                  .join("; ")}`}
+                series={[
+                  { key: "early", label: "En plazo", color: color.onTime },
+                  {
+                    key: "approaching",
+                    label: "Por vencer",
+                    color: color.approaching,
+                  },
+                  { key: "late", label: "Con retraso", color: color.overdue },
+                ]}
+              />
+            </ChartCard>
 
-              <ChartCard
-                title="Resumen de plazos"
-                subtitle="A tiempo incluye las completadas antes y después del 80 % del plazo"
-              >
-                <div className="table-scroll">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>Tarea</th>
-                        <th className="num">A tiempo</th>
-                        <th className="num">Con retraso</th>
-                        <th className="num">% a tiempo</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {withDeadline.map((t) => (
+            <ChartCard
+              title="Resumen de plazos"
+              subtitle="Tiempo de trabajo frente al plazo recomendado: verde hasta el 80 % del plazo, ámbar hasta el 100 % y rojo si lo supera"
+            >
+              <div className="table-scroll">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Tarea</th>
+                      <th className="num">Plazo recomendado</th>
+                      <th
+                        className="num"
+                        title="Mediana del tiempo desde que se inicia la tarea hasta que se completa, entre las completadas en el periodo"
+                      >
+                        Trabajo (mediana)
+                      </th>
+                      <th
+                        className="num"
+                        title="Trabajo menos plazo recomendado: negativo es mejor"
+                      >
+                        Diferencia
+                      </th>
+                      <th
+                        className="num"
+                        title="La diferencia como porcentaje del plazo recomendado"
+                      >
+                        Diferencia %
+                      </th>
+                      <th
+                        className="num"
+                        title="Completadas antes del límite, incluidas las que pasaron el 80 % del plazo"
+                      >
+                        A tiempo
+                      </th>
+                      <th className="num">Con retraso</th>
+                      <th className="num">% a tiempo</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {withDeadline.map((t) => {
+                      const recommended = t.recommendedHours as number;
+                      const work = t.medianWorkHours;
+                      const diff = work === null ? null : work - recommended;
+                      const tone =
+                        work === null ? null : workTone(work, recommended);
+                      return (
                         <tr key={t.number}>
                           <td>
                             {t.number}. {t.name}
+                          </td>
+                          <td className="num">{durationText(recommended)}</td>
+                          <td className="num">{durationText(work)}</td>
+                          <td className="num">
+                            {diff === null || tone === null ? (
+                              "—"
+                            ) : (
+                              <Badge tone={tone}>
+                                {signOf(diff)}
+                                {durationText(Math.abs(diff))}
+                              </Badge>
+                            )}
+                          </td>
+                          <td className="num">
+                            {diff === null || tone === null ? (
+                              "—"
+                            ) : (
+                              <Badge tone={tone}>
+                                {signOf(diff)}
+                                {percent(Math.abs((diff / recommended) * 100))}
+                              </Badge>
+                            )}
                           </td>
                           <td className="num">{t.early + t.approaching}</td>
                           <td className="num">{t.late}</td>
@@ -262,20 +328,21 @@ export function ProcessTab({ params }: { params: DashboardParams }) {
                             )}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <th>Total</th>
-                        <td className="num">{k.onTimeTasks}</td>
-                        <td className="num">{k.lateTasks}</td>
-                        <td className="num">{percent(k.onTimeRate)}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </ChartCard>
-            </div>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Total</th>
+                      <td colSpan={4} />
+                      <td className="num">{k.onTimeTasks}</td>
+                      <td className="num">{k.lateTasks}</td>
+                      <td className="num">{percent(k.onTimeRate)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </ChartCard>
             <Freshness at={data.generatedAt} />
           </>
         );
