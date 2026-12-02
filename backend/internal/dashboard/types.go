@@ -197,13 +197,47 @@ type TaskStats struct {
 
 // Market is the tab about what is being sold and to whom. It looks at the sales created in the period.
 type Market struct {
-	Period        Period             `json:"period"`
-	GeneratedAt   time.Time          `json:"generatedAt"`
-	Models        []MixItem          `json:"models"`
-	Versions      []MixItem          `json:"versions"`
-	Colors        []MixItem          `json:"colors"`
+	Period      Period    `json:"period"`
+	GeneratedAt time.Time `json:"generatedAt"`
+	Models      []MixItem `json:"models"`
+	Versions    []MixItem `json:"versions"`
+	Colors      []MixItem `json:"colors"`
+	// Categories counts a sale once per category of its model, and a model can have several, so the bars may add
+	// up to more than the sales created.
+	Categories    []MixItem          `json:"categories"`
 	CustomerTypes []MixItem          `json:"customerTypes"`
 	Temperatures  []TemperatureStats `json:"temperatures"`
+	Distinct      MarketDistinct     `json:"distinct"`
+	Cancellations Cancellations      `json:"cancellations"`
+}
+
+// MarketDistinct is how many different models, versions, colors and customers the sales created in the period
+// had, whatever their state today. Colors are told apart by name, ignoring case.
+type MarketDistinct struct {
+	Models    int `json:"models"`
+	Versions  int `json:"versions"`
+	Colors    int `json:"colors"`
+	Customers int `json:"customers"`
+}
+
+// Cancellations are the sales cancelled in the period.
+type Cancellations struct {
+	Total      int             `json:"total"`
+	ByCategory []CategoryCount `json:"byCategory"`
+	ByTask     []TaskCount     `json:"byTask"`
+}
+
+// CategoryCount is cancellations of one reason.
+type CategoryCount struct {
+	Category string `json:"category"`
+	Count    int    `json:"count"`
+}
+
+// TaskCount is cancellations that happened while a given task was the current one.
+type TaskCount struct {
+	Number int    `json:"number"`
+	Name   string `json:"name"`
+	Count  int    `json:"count"`
 }
 
 // MixItem is a group of sales (one model, one color...) with how they stand today.
