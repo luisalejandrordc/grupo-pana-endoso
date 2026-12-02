@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { Menu } from "@endosoflow/ui";
-import { ChartCard, Freshness, KpiCard, KpiGrid, TabBody } from "./components";
+import {
+  ChartCard,
+  Comparison,
+  Freshness,
+  KpiCard,
+  KpiSection,
+  TabBody,
+} from "./components";
 import { RowChart, ShareChart, color } from "./charts";
+import { dayText } from "./labels";
 import { useMarket } from "./queries";
 import { categoryLabels, type VehicleCategory } from "../catalog/labels";
 import { customerTypeLabels, type CustomerType } from "../customers/labels";
@@ -104,31 +112,55 @@ export function MarketTab({ params }: { params: DashboardParams }) {
           count: c.count,
         }));
         const created = temperatures.reduce((n, t) => n + t.value, 0);
-        const hint = "Con ventas creadas en el periodo";
+        const before = data.previous;
+        const cards = [
+          {
+            label: "Modelos",
+            now: data.distinct.models,
+            was: before.distinct.models,
+            info: "Cuántos modelos distintos tuvieron ventas creadas en el periodo, sea cual sea su estado hoy.",
+          },
+          {
+            label: "Versiones",
+            now: data.distinct.versions,
+            was: before.distinct.versions,
+            info: "Cuántas versiones distintas tuvieron ventas creadas en el periodo, sea cual sea su estado hoy.",
+          },
+          {
+            label: "Colores",
+            now: data.distinct.colors,
+            was: before.distinct.colors,
+            info: "Cuántos colores distintos tuvieron ventas creadas en el periodo, sea cual sea su estado hoy. No se distingue entre mayúsculas y minúsculas.",
+          },
+          {
+            label: "Clientes",
+            now: data.distinct.customers,
+            was: before.distinct.customers,
+            info: "Cuántos clientes distintos tuvieron ventas creadas en el periodo, sea cual sea su estado hoy.",
+          },
+        ];
         return (
           <>
-            <KpiGrid>
-              <KpiCard
-                label="Modelos"
-                value={data.distinct.models}
-                hint={hint}
-              />
-              <KpiCard
-                label="Versiones"
-                value={data.distinct.versions}
-                hint={hint}
-              />
-              <KpiCard
-                label="Colores"
-                value={data.distinct.colors}
-                hint={hint}
-              />
-              <KpiCard
-                label="Clientes"
-                value={data.distinct.customers}
-                hint={hint}
-              />
-            </KpiGrid>
+            <KpiSection
+              title="En el periodo"
+              note={`Comparado con el periodo anterior (${dayText(before.period.from)} – ${dayText(before.period.to)})`}
+            >
+              {cards.map((c) => (
+                <KpiCard
+                  key={c.label}
+                  label={c.label}
+                  value={c.now}
+                  info={c.info}
+                  footer={
+                    <Comparison
+                      current={c.now}
+                      previous={c.was}
+                      good="neutral"
+                    />
+                  }
+                />
+              ))}
+            </KpiSection>
 
             <ChartCard
               title={views[view].title}

@@ -645,16 +645,25 @@ describe("DashboardPage", () => {
   it("opens the market tab with four counts of what was sold and to whom", async () => {
     renderPage("sales_manager", "/dashboard?tab=market");
     await screen.findByText("Clientes");
-    const cards = Array.from(document.querySelectorAll(".kpi")).map(
-      (card) => card.textContent,
-    );
-    const hint = "Con ventas creadas en el periodo";
-    expect(cards).toEqual([
-      `Modelos4${hint}`,
-      `Versiones7${hint}`,
-      `Colores5${hint}`,
-      `Clientes9${hint}`,
-    ]);
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(".kpi"));
+    expect(
+      cards.map((card) => card.querySelector(".kpi-label")?.textContent),
+    ).toEqual(["Modelos", "Versiones", "Colores", "Clientes"]);
+    // Each card shows its count and what it was in the previous period; the explanation sits in its info icon.
+    const counts = [
+      ["4", "Antes: 2"],
+      ["7", "Antes: 7"],
+      ["5", "Antes: 3"],
+      ["9", "Antes: 6"],
+    ];
+    cards.forEach((card, i) => {
+      expect(within(card).getByText(counts[i][0])).toBeInTheDocument();
+      expect(within(card).getByText(counts[i][1])).toBeInTheDocument();
+      expect(within(card).getByRole("tooltip")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Con ventas creadas en el periodo"),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/Temperatura alta/)).not.toBeInTheDocument();
   });
 

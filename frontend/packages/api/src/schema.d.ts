@@ -2839,6 +2839,10 @@ export interface components {
       customerTypes: components["schemas"]["DashboardMixItem"][];
       temperatures: components["schemas"]["DashboardTemperatureStats"][];
       distinct: components["schemas"]["DashboardMarketDistinct"];
+      previous: {
+        period: components["schemas"]["DashboardPeriod"];
+        distinct: components["schemas"]["DashboardMarketDistinct"];
+      };
       cancellations: components["schemas"]["DashboardCancellations"];
     };
     /** @description Different models, versions, colors and customers among the sales created in the period. */
