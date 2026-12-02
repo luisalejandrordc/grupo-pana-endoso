@@ -251,13 +251,13 @@ export function ProcessTab({ params }: { params: DashboardParams }) {
                   <thead>
                     <tr>
                       <th>Tarea</th>
-                      <th className="num">Plazo recomendado</th>
                       <th
                         className="num"
                         title="Mediana del tiempo desde que se inicia la tarea hasta que se completa, entre las completadas en el periodo"
                       >
                         Trabajo (mediana)
                       </th>
+                      <th className="num">Plazo recomendado</th>
                       <th
                         className="num"
                         title="Trabajo menos plazo recomendado: negativo es mejor"
