@@ -235,17 +235,21 @@ type Cancellations struct {
 	ByTask     []TaskCount     `json:"byTask"`
 }
 
-// CategoryCount is cancellations of one reason.
+// CategoryCount is cancellations of one reason. Amount is the sum of the quoted final price of those sales (zero
+// for the ones cancelled before their quotation).
 type CategoryCount struct {
 	Category string `json:"category"`
 	Count    int    `json:"count"`
+	Amount   string `json:"amount"`
 }
 
-// TaskCount is cancellations that happened while a given task was the current one.
+// TaskCount is cancellations that happened while a given task was the current one, with the same Amount as
+// CategoryCount.
 type TaskCount struct {
 	Number int    `json:"number"`
 	Name   string `json:"name"`
 	Count  int    `json:"count"`
+	Amount string `json:"amount"`
 }
 
 // MixItem is a group of sales (one model, one color...) with how they stand today.

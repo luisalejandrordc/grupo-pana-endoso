@@ -409,7 +409,9 @@ func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Canc
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*) FROM sale_registers s
+	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*), `+money("f.quoted_final_price", "true")+`
+		FROM sale_registers s
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
 		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
 		GROUP BY 1 ORDER BY 2 DESC, 1`, b.args...)
 	if err != nil {
@@ -417,7 +419,7 @@ func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Canc
 	}
 	for rows.Next() {
 		var c CategoryCount
-		if err := rows.Scan(&c.Category, &c.Count); err != nil {
+		if err := rows.Scan(&c.Category, &c.Count, &c.Amount); err != nil {
 			rows.Close()
 			return out, err
 		}
@@ -432,8 +434,10 @@ func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Canc
 	var b2 builder
 	from, to = b2.ts(w.start), b2.ts(w.end)
 	where = f.where(&b2, "s")
-	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*) FROM sale_registers s
+	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*), `+money("f.quoted_final_price", "true")+`
+		FROM sale_registers s
 		JOIN task_definitions d ON d.task_number = s.cancelled_at_task_number
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
 		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
 		GROUP BY 1, 2 ORDER BY 1`, b2.args...)
 	if err != nil {
@@ -442,7 +446,7 @@ func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Canc
 	defer rows.Close()
 	for rows.Next() {
 		var c TaskCount
-		if err := rows.Scan(&c.Number, &c.Name, &c.Count); err != nil {
+		if err := rows.Scan(&c.Number, &c.Name, &c.Count, &c.Amount); err != nil {
 			return out, err
 		}
 		out.ByTask = append(out.ByTask, c)
