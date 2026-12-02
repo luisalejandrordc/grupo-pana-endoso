@@ -210,7 +210,9 @@ func (s *Service) Market(ctx context.Context, actor auth.Actor, f Filter) (*Mark
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
 	out := &Market{Period: w.period(), GeneratedAt: now}
+	out.Previous.Period = prev.period()
 	var temps []MixItem
 	err = run(
 		func() (err error) { out.Models, err = loadMix(ctx, s.db, w, f, groupModels); return },
@@ -220,6 +222,7 @@ func (s *Service) Market(ctx context.Context, actor auth.Actor, f Filter) (*Mark
 		func() (err error) { out.CustomerTypes, err = loadMix(ctx, s.db, w, f, groupCustomerTypes); return },
 		func() (err error) { temps, err = loadMix(ctx, s.db, w, f, groupTemperatures); return },
 		func() (err error) { out.Distinct, err = loadDistinct(ctx, s.db, w, f); return },
+		func() (err error) { out.Previous.Distinct, err = loadDistinct(ctx, s.db, prev, f); return },
 		func() (err error) { out.Cancellations, err = loadCancellations(ctx, s.db, w, f); return },
 	)
 	if err != nil {

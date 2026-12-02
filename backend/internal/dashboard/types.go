@@ -208,7 +208,15 @@ type Market struct {
 	CustomerTypes []MixItem          `json:"customerTypes"`
 	Temperatures  []TemperatureStats `json:"temperatures"`
 	Distinct      MarketDistinct     `json:"distinct"`
-	Cancellations Cancellations      `json:"cancellations"`
+	// Previous is the same four counts for the period of the same length right before this one.
+	Previous      MarketPrevious `json:"previous"`
+	Cancellations Cancellations  `json:"cancellations"`
+}
+
+// MarketPrevious is the distinct counts of the previous period, to compare the current ones with.
+type MarketPrevious struct {
+	Period   Period         `json:"period"`
+	Distinct MarketDistinct `json:"distinct"`
 }
 
 // MarketDistinct is how many different models, versions, colors and customers the sales created in the period

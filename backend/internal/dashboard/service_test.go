@@ -342,6 +342,10 @@ func TestMarketGroupsTheSalesCreatedInThePeriod(t *testing.T) {
 		got.Distinct.Customers < 1 || got.Distinct.Customers > 3 {
 		t.Fatalf("distinct = %+v", got.Distinct)
 	}
+	// Nothing was created in the period before this one.
+	if got.Previous.Distinct != (dashboard.MarketDistinct{}) || got.Previous.Period.To >= got.Period.From {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
 	if got.Categories == nil || got.Cancellations.ByCategory == nil || got.Cancellations.ByTask == nil {
 		t.Fatalf("categories = %+v, cancellations = %+v", got.Categories, got.Cancellations)
 	}

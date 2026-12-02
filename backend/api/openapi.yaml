@@ -4246,6 +4246,7 @@ components:
           customerTypes,
           temperatures,
           distinct,
+          previous,
           cancellations,
         ]
       properties:
@@ -4272,6 +4273,12 @@ components:
           type: array
           items: { $ref: "#/components/schemas/DashboardTemperatureStats" }
         distinct: { $ref: "#/components/schemas/DashboardMarketDistinct" }
+        previous:
+          type: object
+          required: [period, distinct]
+          properties:
+            period: { $ref: "#/components/schemas/DashboardPeriod" }
+            distinct: { $ref: "#/components/schemas/DashboardMarketDistinct" }
         cancellations: { $ref: "#/components/schemas/DashboardCancellations" }
     DashboardMarketDistinct:
       type: object
