@@ -337,6 +337,14 @@ func TestMarketGroupsTheSalesCreatedInThePeriod(t *testing.T) {
 	if got.Temperatures[1].Total != 0 || got.Temperatures[1].ClosingRate != nil {
 		t.Fatalf("an unused temperature should be empty: %+v", got.Temperatures[1])
 	}
+	// The three sales are of one model and one version, and of at least one customer; the lists are never null.
+	if got.Distinct.Models != 1 || got.Distinct.Versions != 1 || got.Distinct.Colors < 1 ||
+		got.Distinct.Customers < 1 || got.Distinct.Customers > 3 {
+		t.Fatalf("distinct = %+v", got.Distinct)
+	}
+	if got.Categories == nil || got.Cancellations.ByCategory == nil || got.Cancellations.ByTask == nil {
+		t.Fatalf("categories = %+v, cancellations = %+v", got.Categories, got.Cancellations)
+	}
 }
 
 func TestAdvisorsAndSystemTabsAreClosedToTheWrongRoles(t *testing.T) {
