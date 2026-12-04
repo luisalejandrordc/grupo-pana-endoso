@@ -4,9 +4,11 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Customized,
   DefaultTooltipContent,
   Legend,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -65,7 +67,41 @@ function Frame({
   );
 }
 
-/** Vertical grouped or stacked bars over a category axis (months, tasks...). */
+/**
+ * The highlight of the hovered category for a chart that has lines. A BarChart draws it as a band by itself, but
+ * a ComposedChart draws a vertical line, so this draws the band: the plot's width split among the categories.
+ */
+function BandCursor({
+  points,
+  top,
+  height,
+  width,
+  count,
+}: {
+  points?: { x: number }[];
+  top?: number;
+  height?: number;
+  width?: number;
+  count: number;
+}) {
+  if (!points?.length || !count || width === undefined) return null;
+  const band = width / count;
+  return (
+    <rect
+      x={points[0].x - band / 2}
+      y={top}
+      width={band}
+      height={height}
+      fill="var(--surface-3)"
+      pointerEvents="none"
+    />
+  );
+}
+
+/**
+ * Vertical grouped or stacked bars over a category axis (months, tasks...), with optional lines drawn over them
+ * on the same axis.
+ */
 export function ColumnChart({
   data,
   xKey,
@@ -76,10 +112,13 @@ export function ColumnChart({
   format = number,
   titleKey,
   xInterval = 0,
+  lines = [],
 }: {
   data: Record<string, string | number>[];
   xKey: string;
   series: Series[];
+  /** Series drawn as lines over the bars, like a total or a difference. */
+  lines?: Series[];
   summary: string;
   stacked?: boolean;
   height?: number;
@@ -88,9 +127,10 @@ export function ColumnChart({
   titleKey?: string;
   xInterval?: number | "preserveStartEnd";
 }) {
+  const Chart = lines.length > 0 ? ComposedChart : BarChart;
   return (
     <Frame summary={summary} height={height}>
-      <BarChart
+      <Chart
         data={data}
         margin={{ top: 8, right: 8, left: -8, bottom: 0 }}
         accessibilityLayer
@@ -117,9 +157,15 @@ export function ColumnChart({
               ? String(payload?.[0]?.payload?.[titleKey] ?? label)
               : label
           }
-          cursor={{ fill: "var(--surface-3)" }}
+          cursor={
+            lines.length > 0 ? (
+              <BandCursor count={data.length} />
+            ) : (
+              { fill: "var(--surface-3)" }
+            )
+          }
         />
-        {series.length > 1 && (
+        {series.length + lines.length > 1 && (
           <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
         )}
         {series.map((s) => (
@@ -133,7 +179,19 @@ export function ColumnChart({
             maxBarSize={36}
           />
         ))}
-      </BarChart>
+        {lines.map((s) => (
+          <Line
+            key={s.key}
+            type="monotone"
+            dataKey={s.key}
+            name={s.label}
+            stroke={s.color}
+            strokeWidth={2}
+            dot={{ r: 3, fill: s.color }}
+            activeDot={{ r: 5 }}
+          />
+        ))}
+      </Chart>
     </Frame>
   );
 }
@@ -201,7 +259,7 @@ export function RowChart({
           axisLine={false}
           allowDecimals={allowDecimals}
           // Stacked to 100% the axis is a share, 0 to 1; left alone it follows the raw sums and runs past 100 %.
-          domain={share ? [0, 1] : undefined}
+          domain={share ? [0, 1] : [0, "dataMax"]}
           ticks={share ? [0, 0.25, 0.5, 0.75, 1] : undefined}
           tickFormatter={(v) =>
             share ? `${Math.round(Number(v) * 100)} %` : tickFormat(v)

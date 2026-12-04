@@ -482,3 +482,125 @@
   border-top: 1px solid var(--line);
   font-weight: 700;
 }
+
+/* ---- the sales completed as a comparison of widths ---- */
+
+.share-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.share-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.share-title {
+  margin: var(--space-3) 0 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Every tile is as wide as its share of the row (set inline), so its content may not push it wider. */
+.share-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.share-tile:focus-visible {
+  outline: 2px solid var(--doing);
+  outline-offset: 2px;
+}
+
+.share-label,
+.share-value,
+.share-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.share-label {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.share-value {
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+
+.share-main {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.share-tile.is-doing .share-value {
+  color: var(--doing);
+}
+
+.share-tile.is-done {
+  background: color-mix(in srgb, var(--done) 8%, var(--surface-2));
+}
+
+.share-tile.is-done .share-value {
+  color: var(--done);
+}
+
+/* The exact figures: a tile can be too narrow to show them, so they appear on hover or focus. */
+.share-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  width: max-content;
+  max-width: 260px;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%);
+  transition:
+    opacity 0.12s,
+    visibility 0.12s;
+  pointer-events: none;
+}
+
+.share-tile:first-child .share-tip {
+  left: 0;
+  transform: none;
+}
+
+.share-tile:last-child .share-tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.share-tile:only-child .share-tip {
+  left: 0;
+  right: auto;
+}
+
+.share-tile:hover .share-tip,
+.share-tile:focus .share-tip {
+  opacity: 1;
+  visibility: visible;
+}

@@ -79,7 +79,7 @@ export function SystemTab({ params }: { params: DashboardParams }) {
               >
                 <RowChart
                   data={failedChart}
-                  labelWidth={250}
+                  labelWidth={200}
                   summary={`Correos fallidos por tipo: ${failedChart
                     .map((f) => `${f.label}, ${f.count}`)
                     .join("; ")}`}

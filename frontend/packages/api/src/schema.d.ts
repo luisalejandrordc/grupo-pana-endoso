@@ -2891,7 +2891,12 @@ export interface components {
       completed: components["schemas"]["DashboardCompletedMoney"];
       cash: components["schemas"]["DashboardCashFlow"];
       invoices: components["schemas"]["DashboardInvoiceTotal"][];
-      monthly: components["schemas"]["DashboardMoneyMonth"][];
+      /**
+       * @description Time unit of each trend point, chosen from the length of the period like the summary's evolution.
+       * @enum {string}
+       */
+      trendUnit: "day" | "week" | "month";
+      trend: components["schemas"]["DashboardMoneyPoint"][];
       cancelled: components["schemas"]["DashboardCancelledMoney"];
       previous: components["schemas"]["DashboardFinancePrevious"];
     };
@@ -2930,6 +2935,7 @@ export interface components {
       toyotaAmount: components["schemas"]["Money"];
       /** @example -120.00 */
       commissionVariance: string;
+      commissionVariationSales: number;
     };
     DashboardCashFlow: {
       moneyIn: components["schemas"]["Money"];
@@ -2957,12 +2963,18 @@ export interface components {
       mismatches: number;
       mismatchAmount: components["schemas"]["Money"];
     };
-    DashboardMoneyMonth: {
-      /** @example 2026-11 */
-      month: string;
-      commission: components["schemas"]["Money"];
+    /** @description One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana. */
+    DashboardMoneyPoint: {
+      /**
+       * @description The day, the Monday of the week or the first of the month (YYYY-MM-DD).
+       * @example 2026-11-16
+       */
+      start: string;
       moneyIn: components["schemas"]["Money"];
       moneyOut: components["schemas"]["Money"];
+      invoicedCommission: components["schemas"]["Money"];
+      invoicedAccessories: components["schemas"]["Money"];
+      invoicedRelease: components["schemas"]["Money"];
     };
     DashboardAdvisors: {
       period: components["schemas"]["DashboardPeriod"];
