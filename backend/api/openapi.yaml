@@ -4347,7 +4347,8 @@ components:
           completed,
           cash,
           invoices,
-          monthly,
+          trendUnit,
+          trend,
           cancelled,
           previous,
         ]
@@ -4360,9 +4361,13 @@ components:
         invoices:
           type: array
           items: { $ref: "#/components/schemas/DashboardInvoiceTotal" }
-        monthly:
+        trendUnit:
+          type: string
+          enum: [day, week, month]
+          description: Time unit of each trend point, chosen from the length of the period like the summary's evolution.
+        trend:
           type: array
-          items: { $ref: "#/components/schemas/DashboardMoneyMonth" }
+          items: { $ref: "#/components/schemas/DashboardMoneyPoint" }
         cancelled: { $ref: "#/components/schemas/DashboardCancelledMoney" }
         previous: { $ref: "#/components/schemas/DashboardFinancePrevious" }
     DashboardCancelledMoney:
@@ -4423,6 +4428,7 @@ components:
           releaseProcessing,
           toyotaAmount,
           commissionVariance,
+          commissionVariationSales,
         ]
       properties:
         sales: { type: integer }
@@ -4434,6 +4440,8 @@ components:
         toyotaAmount: { $ref: "#/components/schemas/Money" }
         # Final minus initial commission over these sales; negative when the liquidation lowered it.
         commissionVariance: { type: string, example: "-120.00" }
+        # How many of these sales ended with a final commission different from the initial one.
+        commissionVariationSales: { type: integer }
     DashboardCashFlow:
       type: object
       required:
@@ -4483,14 +4491,28 @@ components:
         mismatches: { type: integer }
         # Sum of the absolute differences of those invoices.
         mismatchAmount: { $ref: "#/components/schemas/Money" }
-    DashboardMoneyMonth:
+    DashboardMoneyPoint:
       type: object
-      required: [month, commission, moneyIn, moneyOut]
+      description: One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana.
+      required:
+        [
+          start,
+          moneyIn,
+          moneyOut,
+          invoicedCommission,
+          invoicedAccessories,
+          invoicedRelease,
+        ]
       properties:
-        month: { type: string, example: "2026-11" }
-        commission: { $ref: "#/components/schemas/Money" }
+        start:
+          type: string
+          example: "2026-11-16"
+          description: The day, the Monday of the week or the first of the month (YYYY-MM-DD).
         moneyIn: { $ref: "#/components/schemas/Money" }
         moneyOut: { $ref: "#/components/schemas/Money" }
+        invoicedCommission: { $ref: "#/components/schemas/Money" }
+        invoicedAccessories: { $ref: "#/components/schemas/Money" }
+        invoicedRelease: { $ref: "#/components/schemas/Money" }
     DashboardAdvisors:
       type: object
       required: [period, generatedAt, items]

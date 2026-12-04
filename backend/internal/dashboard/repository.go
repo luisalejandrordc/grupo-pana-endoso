@@ -482,6 +482,7 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 			`+money("f.release_processing_amount", done)+`,
 			`+money("f.final_toyota_amount", done)+`,
 			`+money("f.final_commission - f.initial_commission", done)+`,
+			count(*) FILTER (WHERE `+done+` AND f.final_commission <> f.initial_commission),
 			count(*) FILTER (WHERE `+awaiting+`),
 			`+money("f.quoted_final_price", awaiting)+`,
 			count(*) FILTER (WHERE `+toyotaDue+`),
@@ -495,7 +496,7 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 		WHERE `+where, b.args...).Scan(
 		&p.Sales, &p.QuotedValue, &p.FinalCommission, &p.ProvisionalCommission,
 		&c.Sales, &c.QuotedValue, &c.Commission, &c.AverageCommission, &c.Accessories, &c.ReleaseProcessing, &c.ToyotaAmount,
-		&c.CommissionVariance, &p.AwaitingPaymentSales, &p.AwaitingPaymentValue, &p.ToyotaDueSales, &p.ToyotaDueValue)
+		&c.CommissionVariance, &c.CommissionVariationSales, &p.AwaitingPaymentSales, &p.AwaitingPaymentValue, &p.ToyotaDueSales, &p.ToyotaDueValue)
 	return p, c, err
 }
 
@@ -580,53 +581,74 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	return out, nil
 }
 
-// loadMoneyMonths gives, for every month of the window, the commission of the sales completed in it and the
-// money received and paid out (by payment date).
-func loadMoneyMonths(ctx context.Context, q querier, w window, f Filter) ([]MoneyMonth, error) {
+// bucketDateSQL is bucketSQL for a column that already is a calendar date (a payment or invoice date).
+func bucketDateSQL(unit, column string) string {
+	switch unit {
+	case UnitDay:
+		return "to_char(" + column + ", 'YYYY-MM-DD')"
+	case UnitWeek:
+		return "to_char(date_trunc('week', " + column + "::timestamp), 'YYYY-MM-DD')"
+	}
+	return "to_char(date_trunc('month', " + column + "::timestamp), 'YYYY-MM-DD')"
+}
+
+// loadMoneyTrend gives, for every bucket of the window, the money received and paid out (by payment date, with
+// the payment task completed) and what Grupo Pana invoiced in its three own kinds (by invoice date, with the
+// billing completed), zeros included.
+func loadMoneyTrend(ctx context.Context, q querier, w window, f Filter, unit string) ([]MoneyPoint, error) {
 	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
 	fromDate, toDate := b.date(w.from), b.date(w.to)
 	where := f.where(&b, "s")
 	rows, err := q.Query(ctx, `WITH ev AS (
-			SELECT to_char(s.completed_at AT TIME ZONE `+limaSQL+`, 'YYYY-MM') AS ym, 'commission' AS kind, f.final_commission AS amount
-			FROM sale_registers s JOIN sale_financials f ON f.sale_id = s.id
-			WHERE s.overall_state = 'completed' AND s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where+`
-			UNION ALL
-			SELECT to_char(p.payment_date, 'YYYY-MM'), CASE p.payment_kind WHEN 'pana' THEN 'in' ELSE 'out' END, p.deposited_amount
+			SELECT `+bucketDateSQL(unit, "p.payment_date")+` AS start,
+				CASE p.payment_kind WHEN 'pana' THEN 'in' ELSE 'out' END AS kind, p.deposited_amount AS amount
 			FROM sale_payments p
 			JOIN sale_registers s ON s.id = p.sale_id
 			JOIN task_instances t ON t.sale_id = p.sale_id AND t.status = 'completed'
 				AND t.task_number = CASE p.payment_kind WHEN 'pana' THEN 4 ELSE 5 END
 			WHERE p.payment_date >= `+fromDate+` AND p.payment_date <= `+toDate+` AND `+where+`
+			UNION ALL
+			SELECT `+bucketDateSQL(unit, "i.invoice_date")+`, i.invoice_kind::text, i.invoice_amount
+			FROM sale_invoices i
+			JOIN sale_registers s ON s.id = i.sale_id
+			JOIN task_instances t ON t.sale_id = i.sale_id AND t.task_number = 6 AND t.status = 'completed'
+			WHERE i.invoice_kind <> 'toyota' AND i.invoice_date >= `+fromDate+` AND i.invoice_date <= `+toDate+` AND `+where+`
 		)
-		SELECT ym, kind, (sum(amount))::numeric(14,2)::text FROM ev GROUP BY 1, 2`, b.args...)
+		SELECT start, kind, (sum(amount))::numeric(14,2)::text FROM ev GROUP BY 1, 2`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	months := w.months()
-	out := make([]MoneyMonth, len(months))
-	at := map[string]*MoneyMonth{}
-	for i, m := range months {
-		out[i] = MoneyMonth{Month: m, Commission: "0.00", MoneyIn: "0.00", MoneyOut: "0.00"}
-		at[m] = &out[i]
+	starts := w.buckets(unit)
+	out := make([]MoneyPoint, len(starts))
+	at := map[string]*MoneyPoint{}
+	for i, start := range starts {
+		out[i] = MoneyPoint{
+			Start: start, MoneyIn: "0.00", MoneyOut: "0.00",
+			InvoicedCommission: "0.00", InvoicedAccessories: "0.00", InvoicedRelease: "0.00",
+		}
+		at[start] = &out[i]
 	}
 	for rows.Next() {
-		var month, kind, amount string
-		if err := rows.Scan(&month, &kind, &amount); err != nil {
+		var start, kind, amount string
+		if err := rows.Scan(&start, &kind, &amount); err != nil {
 			return nil, err
 		}
-		m := at[month]
-		if m == nil {
+		p := at[start]
+		if p == nil {
 			continue
 		}
 		switch kind {
-		case "commission":
-			m.Commission = amount
 		case "in":
-			m.MoneyIn = amount
+			p.MoneyIn = amount
 		case "out":
-			m.MoneyOut = amount
+			p.MoneyOut = amount
+		case "commission":
+			p.InvoicedCommission = amount
+		case "accessories":
+			p.InvoicedAccessories = amount
+		case "release_processing":
+			p.InvoicedRelease = amount
 		}
 	}
 	return out, rows.Err()

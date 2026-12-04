@@ -277,15 +277,18 @@ type TemperatureStats struct {
 
 // Finance is the tab about recorded amounts.
 type Finance struct {
-	Period      Period          `json:"period"`
-	GeneratedAt time.Time       `json:"generatedAt"`
-	Pipeline    PipelineMoney   `json:"pipeline"`
-	Completed   CompletedMoney  `json:"completed"`
-	Cash        CashFlow        `json:"cash"`
-	Invoices    []InvoiceTotal  `json:"invoices"`
-	Monthly     []MoneyMonth    `json:"monthly"`
-	Cancelled   CancelledMoney  `json:"cancelled"`
-	Previous    FinancePrevious `json:"previous"`
+	Period      Period         `json:"period"`
+	GeneratedAt time.Time      `json:"generatedAt"`
+	Pipeline    PipelineMoney  `json:"pipeline"`
+	Completed   CompletedMoney `json:"completed"`
+	Cash        CashFlow       `json:"cash"`
+	Invoices    []InvoiceTotal `json:"invoices"`
+	// TrendUnit is the time unit of each trend point (day, week or month), chosen from the length of the period
+	// like the evolution of the summary tab.
+	TrendUnit string          `json:"trendUnit"`
+	Trend     []MoneyPoint    `json:"trend"`
+	Cancelled CancelledMoney  `json:"cancelled"`
+	Previous  FinancePrevious `json:"previous"`
 }
 
 // CancelledMoney is the sales cancelled in the period and the quoted value they carried (the ones cancelled
@@ -334,6 +337,9 @@ type CompletedMoney struct {
 	// CommissionVariance is the final commission minus the initial one, summed over these sales: negative when
 	// the liquidation lowered what was expected.
 	CommissionVariance string `json:"commissionVariance"`
+	// CommissionVariationSales is how many of these sales ended with a final commission different from the
+	// initial one.
+	CommissionVariationSales int `json:"commissionVariationSales"`
 }
 
 // CashFlow is the money recorded as received from customers (task 4) and paid to Toyota (task 5). MoneyIn,
@@ -360,12 +366,16 @@ type InvoiceTotal struct {
 	MismatchAmount string `json:"mismatchAmount"`
 }
 
-// MoneyMonth is one month of commission (sales completed that month) and of money in and out (by payment date).
-type MoneyMonth struct {
-	Month      string `json:"month"`
-	Commission string `json:"commission"`
-	MoneyIn    string `json:"moneyIn"`
-	MoneyOut   string `json:"moneyOut"`
+// MoneyPoint is one day, week or month (Lima time) of the money received and paid out (by payment date) and of
+// what Grupo Pana invoiced (by invoice date) in its three own kinds. The invoice of Toyota is left out: it is not
+// income of Grupo Pana.
+type MoneyPoint struct {
+	Start               string `json:"start"` // YYYY-MM-DD: the day, the Monday of the week or the first of the month
+	MoneyIn             string `json:"moneyIn"`
+	MoneyOut            string `json:"moneyOut"`
+	InvoicedCommission  string `json:"invoicedCommission"`
+	InvoicedAccessories string `json:"invoicedAccessories"`
+	InvoicedRelease     string `json:"invoicedRelease"`
 }
 
 // --- advisors ---

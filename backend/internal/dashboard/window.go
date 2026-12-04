@@ -117,17 +117,6 @@ func (w window) buckets(unit string) []string {
 	return out
 }
 
-// months lists every month (YYYY-MM) the window touches.
-func (w window) months() []string {
-	var out []string
-	m := time.Date(w.from.Year(), w.from.Month(), 1, 0, 0, 0, 0, limaZone)
-	for !m.After(w.to) {
-		out = append(out, m.Format("2006-01"))
-		m = m.AddDate(0, 1, 0)
-	}
-	return out
-}
-
 // builder collects the arguments of one query and hands out their placeholders. Every value reaches the
 // database as an argument; only fixed fragments written in this package are ever concatenated into the SQL.
 type builder struct{ args []any }

@@ -252,6 +252,7 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 	prev := w.previous()
 	out := &Finance{Period: w.period(), GeneratedAt: now}
 	out.Previous.Period = prev.period()
+	out.TrendUnit = w.unit()
 	err = run(
 		func() (err error) {
 			out.Pipeline, out.Completed, err = loadPipelineAndCompleted(ctx, s.db, w, f)
@@ -259,7 +260,7 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 		},
 		func() (err error) { out.Cash, err = loadCash(ctx, s.db, w, f); return },
 		func() (err error) { out.Invoices, err = loadInvoices(ctx, s.db, w, f); return },
-		func() (err error) { out.Monthly, err = loadMoneyMonths(ctx, s.db, w, f); return },
+		func() (err error) { out.Trend, err = loadMoneyTrend(ctx, s.db, w, f, out.TrendUnit); return },
 		func() (err error) { out.Cancelled, err = loadCancelledMoney(ctx, s.db, w, f); return },
 		// The previous period, for the comparison of the flows: only its period figures are used.
 		func() (err error) {
