@@ -1,11 +1,5 @@
 import { useState } from "react";
-import {
-  Badge,
-  Callout,
-  Menu,
-  formatMoney,
-  formatMoneyText,
-} from "@endosoflow/ui";
+import { Badge, Menu, formatMoney, formatMoneyText } from "@endosoflow/ui";
 import {
   ChartCard,
   Comparison,
