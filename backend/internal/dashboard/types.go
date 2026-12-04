@@ -277,13 +277,32 @@ type TemperatureStats struct {
 
 // Finance is the tab about recorded amounts.
 type Finance struct {
-	Period      Period         `json:"period"`
-	GeneratedAt time.Time      `json:"generatedAt"`
-	Pipeline    PipelineMoney  `json:"pipeline"`
-	Completed   CompletedMoney `json:"completed"`
-	Cash        CashFlow       `json:"cash"`
-	Invoices    []InvoiceTotal `json:"invoices"`
-	Monthly     []MoneyMonth   `json:"monthly"`
+	Period      Period          `json:"period"`
+	GeneratedAt time.Time       `json:"generatedAt"`
+	Pipeline    PipelineMoney   `json:"pipeline"`
+	Completed   CompletedMoney  `json:"completed"`
+	Cash        CashFlow        `json:"cash"`
+	Invoices    []InvoiceTotal  `json:"invoices"`
+	Monthly     []MoneyMonth    `json:"monthly"`
+	Cancelled   CancelledMoney  `json:"cancelled"`
+	Previous    FinancePrevious `json:"previous"`
+}
+
+// CancelledMoney is the sales cancelled in the period and the quoted value they carried (the ones cancelled
+// before their quotation carried none).
+type CancelledMoney struct {
+	Sales       int    `json:"sales"`
+	QuotedValue string `json:"quotedValue"`
+}
+
+// FinancePrevious is the figures of the period flows for the period of the same length right before this one.
+// Cash holds the same fields as the current one, but only the ones that follow the period mean something here.
+type FinancePrevious struct {
+	Period    Period         `json:"period"`
+	Completed CompletedMoney `json:"completed"`
+	Cancelled CancelledMoney `json:"cancelled"`
+	Cash      CashFlow       `json:"cash"`
+	Invoices  []InvoiceTotal `json:"invoices"`
 }
 
 // PipelineMoney is the money of the active sales whose quotation (task 1) is completed. A snapshot of today.
@@ -293,6 +312,14 @@ type PipelineMoney struct {
 	QuotedValue           string `json:"quotedValue"`
 	FinalCommission       string `json:"finalCommission"`
 	ProvisionalCommission string `json:"provisionalCommission"`
+	// AwaitingPayment is the active sales whose customer payment (task 4) is not completed, with their quoted
+	// value: what is left to collect.
+	AwaitingPaymentSales int    `json:"awaitingPaymentSales"`
+	AwaitingPaymentValue string `json:"awaitingPaymentValue"`
+	// ToyotaDue is the active sales the customer already paid (task 4 completed) and that were not yet paid to
+	// Toyota (task 5 not completed), with the final Toyota amount: what is left to pay.
+	ToyotaDueSales int    `json:"toyotaDueSales"`
+	ToyotaDueValue string `json:"toyotaDueValue"`
 }
 
 // CompletedMoney is the money of the sales completed in the period.
@@ -304,6 +331,9 @@ type CompletedMoney struct {
 	Accessories       string `json:"accessories"`
 	ReleaseProcessing string `json:"releaseProcessing"`
 	ToyotaAmount      string `json:"toyotaAmount"`
+	// CommissionVariance is the final commission minus the initial one, summed over these sales: negative when
+	// the liquidation lowered what was expected.
+	CommissionVariance string `json:"commissionVariance"`
 }
 
 // CashFlow is the money recorded as received from customers (task 4) and paid to Toyota (task 5). MoneyIn,
@@ -313,6 +343,9 @@ type CashFlow struct {
 	MoneyOut          string `json:"moneyOut"`
 	Net               string `json:"net"`
 	PaymentMismatches int    `json:"paymentMismatches"`
+	// MismatchAmount is how far those payments are from the expected amount, adding each one's absolute
+	// difference so that an excess and a shortfall do not cancel out.
+	MismatchAmount    string `json:"mismatchAmount"`
 	HeldInActiveSales string `json:"heldInActiveSales"`
 	InCancelledSales  string `json:"inCancelledSales"`
 }
@@ -323,6 +356,8 @@ type InvoiceTotal struct {
 	Count      int    `json:"count"`
 	Amount     string `json:"amount"`
 	Mismatches int    `json:"mismatches"` // invoices whose amount differs from the expected one
+	// MismatchAmount is the sum of the absolute differences of those invoices.
+	MismatchAmount string `json:"mismatchAmount"`
 }
 
 // MoneyMonth is one month of commission (sales completed that month) and of money in and out (by payment date).

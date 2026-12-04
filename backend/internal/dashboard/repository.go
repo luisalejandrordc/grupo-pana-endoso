@@ -462,6 +462,9 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 	where := f.where(&b, "s")
 	active := "s.overall_state = 'active'"
 	done := "s.overall_state = 'completed' AND s.completed_at >= " + from + " AND s.completed_at < " + to
+	// What is left to collect from customers, and what is left to pay Toyota once the customer has paid.
+	awaiting := active + " AND t4.id IS NULL"
+	toyotaDue := active + " AND t4.id IS NOT NULL AND t5.id IS NULL"
 	var p PipelineMoney
 	var c CompletedMoney
 	// Only sales whose quotation (task 1) is completed carry confirmed amounts. The commission of an active
@@ -477,15 +480,37 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 			`+asMoney("coalesce(avg(f.final_commission) FILTER (WHERE "+done+"), 0)")+`,
 			`+money("f.accessory_amount", done)+`,
 			`+money("f.release_processing_amount", done)+`,
-			`+money("f.final_toyota_amount", done)+`
+			`+money("f.final_toyota_amount", done)+`,
+			`+money("f.final_commission - f.initial_commission", done)+`,
+			count(*) FILTER (WHERE `+awaiting+`),
+			`+money("f.quoted_final_price", awaiting)+`,
+			count(*) FILTER (WHERE `+toyotaDue+`),
+			`+money("f.final_toyota_amount", toyotaDue)+`
 		FROM sale_registers s
 		JOIN sale_financials f ON f.sale_id = s.id
 		JOIN task_instances t1 ON t1.sale_id = s.id AND t1.task_number = 1 AND t1.status = 'completed'
 		LEFT JOIN task_instances t3 ON t3.sale_id = s.id AND t3.task_number = 3 AND t3.status = 'completed'
+		LEFT JOIN task_instances t4 ON t4.sale_id = s.id AND t4.task_number = 4 AND t4.status = 'completed'
+		LEFT JOIN task_instances t5 ON t5.sale_id = s.id AND t5.task_number = 5 AND t5.status = 'completed'
 		WHERE `+where, b.args...).Scan(
 		&p.Sales, &p.QuotedValue, &p.FinalCommission, &p.ProvisionalCommission,
-		&c.Sales, &c.QuotedValue, &c.Commission, &c.AverageCommission, &c.Accessories, &c.ReleaseProcessing, &c.ToyotaAmount)
+		&c.Sales, &c.QuotedValue, &c.Commission, &c.AverageCommission, &c.Accessories, &c.ReleaseProcessing, &c.ToyotaAmount,
+		&c.CommissionVariance, &p.AwaitingPaymentSales, &p.AwaitingPaymentValue, &p.ToyotaDueSales, &p.ToyotaDueValue)
 	return p, c, err
+}
+
+// loadCancelledMoney is the sales cancelled in the period and the quoted value they carried. Sales cancelled
+// before their quotation have no financials and add nothing to the value.
+func loadCancelledMoney(ctx context.Context, q querier, w window, f Filter) (CancelledMoney, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var c CancelledMoney
+	err := q.QueryRow(ctx, `SELECT count(*), `+money("f.quoted_final_price", "TRUE")+`
+		FROM sale_registers s
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where, b.args...).Scan(&c.Sales, &c.QuotedValue)
+	return c, err
 }
 
 // loadCash reads the payments recorded in task 4 (customer to Grupo Pana, "pana") and task 5 (Grupo Pana to
@@ -503,13 +528,14 @@ func loadCash(ctx context.Context, q querier, w window, f Filter) (CashFlow, err
 			`+money("p.deposited_amount", out+" AND "+inPeriod)+`,
 			`+asMoney(sumRaw("p.deposited_amount", in+" AND "+inPeriod)+" - "+sumRaw("p.deposited_amount", out+" AND "+inPeriod))+`,
 			count(*) FILTER (WHERE `+inPeriod+` AND p.deposited_amount <> p.expected_amount),
+			`+money("abs(p.deposited_amount - p.expected_amount)", inPeriod)+`,
 			`+asMoney(sumRaw("p.deposited_amount", in+" AND "+active)+" - "+sumRaw("p.deposited_amount", out+" AND "+active))+`,
 			`+money("p.deposited_amount", in+" AND "+cancelled)+`
 		FROM sale_payments p
 		JOIN sale_registers s ON s.id = p.sale_id
 		JOIN task_instances t ON t.sale_id = p.sale_id AND t.status = 'completed'
 			AND t.task_number = CASE p.payment_kind WHEN 'pana' THEN 4 ELSE 5 END
-		WHERE `+where, b.args...).Scan(&c.MoneyIn, &c.MoneyOut, &c.Net, &c.PaymentMismatches, &c.HeldInActiveSales, &c.InCancelledSales)
+		WHERE `+where, b.args...).Scan(&c.MoneyIn, &c.MoneyOut, &c.Net, &c.PaymentMismatches, &c.MismatchAmount, &c.HeldInActiveSales, &c.InCancelledSales)
 	return c, err
 }
 
@@ -521,7 +547,8 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	fromDate, toDate := b.date(w.from), b.date(w.to)
 	where := f.where(&b, "s")
 	rows, err := q.Query(ctx, `SELECT i.invoice_kind::text, count(*), `+money("i.invoice_amount", "TRUE")+`,
-			count(*) FILTER (WHERE i.invoice_amount <> i.expected_amount)
+			count(*) FILTER (WHERE i.invoice_amount <> i.expected_amount),
+			`+money("abs(i.invoice_amount - i.expected_amount)", "TRUE")+`
 		FROM sale_invoices i
 		JOIN sale_registers s ON s.id = i.sale_id
 		JOIN task_instances t ON t.sale_id = i.sale_id AND t.task_number = 6 AND t.status = 'completed'
@@ -534,7 +561,7 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	found := map[string]InvoiceTotal{}
 	for rows.Next() {
 		var it InvoiceTotal
-		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches); err != nil {
+		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches, &it.MismatchAmount); err != nil {
 			return nil, err
 		}
 		found[it.Kind] = it
@@ -546,7 +573,7 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	for _, kind := range invoiceKinds {
 		it, ok := found[kind]
 		if !ok {
-			it = InvoiceTotal{Kind: kind, Amount: "0.00"}
+			it = InvoiceTotal{Kind: kind, Amount: "0.00", MismatchAmount: "0.00"}
 		}
 		out = append(out, it)
 	}

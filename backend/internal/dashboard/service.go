@@ -249,7 +249,9 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
 	out := &Finance{Period: w.period(), GeneratedAt: now}
+	out.Previous.Period = prev.period()
 	err = run(
 		func() (err error) {
 			out.Pipeline, out.Completed, err = loadPipelineAndCompleted(ctx, s.db, w, f)
@@ -258,6 +260,15 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 		func() (err error) { out.Cash, err = loadCash(ctx, s.db, w, f); return },
 		func() (err error) { out.Invoices, err = loadInvoices(ctx, s.db, w, f); return },
 		func() (err error) { out.Monthly, err = loadMoneyMonths(ctx, s.db, w, f); return },
+		func() (err error) { out.Cancelled, err = loadCancelledMoney(ctx, s.db, w, f); return },
+		// The previous period, for the comparison of the flows: only its period figures are used.
+		func() (err error) {
+			_, out.Previous.Completed, err = loadPipelineAndCompleted(ctx, s.db, prev, f)
+			return
+		},
+		func() (err error) { out.Previous.Cancelled, err = loadCancelledMoney(ctx, s.db, prev, f); return },
+		func() (err error) { out.Previous.Cash, err = loadCash(ctx, s.db, prev, f); return },
+		func() (err error) { out.Previous.Invoices, err = loadInvoices(ctx, s.db, prev, f); return },
 	)
 	if err != nil {
 		return nil, err
