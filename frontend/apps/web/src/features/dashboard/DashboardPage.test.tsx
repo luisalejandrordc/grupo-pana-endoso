@@ -620,7 +620,7 @@ describe("DashboardPage", () => {
       .getByRole("link", { name: /Ana Rojas/ })
       .closest("tr") as HTMLElement;
     expect(within(row).getByText("37")).toBeInTheDocument();
-    expect(within(row).getByText(/84[.,]4\ %/)).toBeInTheDocument();
+    expect(within(row).getByText(/84[.,]4 %/)).toBeInTheDocument();
     expect(within(row).getByText(/138[,\s]?002[.,]00/)).toBeInTheDocument();
   });
 
@@ -890,16 +890,16 @@ describe("DashboardPage, process tab", () => {
     // 60 h of work against 72 h: 83% of the time, so a warning, and 12 h under.
     const warn = rowOf("2. Debida Diligencia");
     expect(within(warn).getByText("3 d")).toBeInTheDocument();
-    expect(within(warn).getByText(/2[.,]5\ d/)).toBeInTheDocument();
+    expect(within(warn).getByText(/2[.,]5 d/)).toBeInTheDocument();
     expect(within(warn).getByText("−12 h")).toHaveClass("badge-warn");
-    expect(within(warn).getByText(/−16[.,]7\ %/)).toHaveClass("badge-warn");
+    expect(within(warn).getByText(/−16[.,]7 %/)).toHaveClass("badge-warn");
     // 300 h against 288 h: past the deadline, so late.
     const late = rowOf("3. Liquidación");
     expect(within(late).getByText("+12 h")).toHaveClass("badge-late");
-    expect(within(late).getByText(/\+4[.,]2\ %/)).toHaveClass("badge-late");
+    expect(within(late).getByText(/\+4[.,]2 %/)).toHaveClass("badge-late");
     // 12,5 h against 288 h: well under 80%, so good.
     const good = rowOf("8. Trámite Aduanero");
-    expect(within(good).getByText(/−11[.,]5\ d/)).toHaveClass("badge-done");
+    expect(within(good).getByText(/−11[.,]5 d/)).toHaveClass("badge-done");
   });
 
   it("summarizes the deadlines by task, only for tasks that have one, with a total", async () => {
@@ -1007,8 +1007,8 @@ describe("DashboardPage, process tab", () => {
         "is-flat",
       );
       // 34 500,5 / (34 500,5 + 20 000) = 63,3 %, against 66,7 % before.
-      expect(cardOf("Cierre en valor")).toHaveTextContent(/63[.,]3\ %/);
-      expect(cardOf("Cierre en valor")).toHaveTextContent(/Antes:\ 66[.,]7\ %/);
+      expect(cardOf("Cierre en valor")).toHaveTextContent(/63[.,]3 %/);
+      expect(cardOf("Cierre en valor")).toHaveTextContent(/Antes: 66[.,]7 %/);
       for (const label of [
         "Valor de ventas completadas",
         "Cobrado",
@@ -1025,7 +1025,7 @@ describe("DashboardPage, process tab", () => {
       await openFinance();
       // 1 500 / 34 500,5 = 4,3 %
       expect(cardOf("Comisión final")).toHaveTextContent(
-        /4[.,]3\ %\ del\ precio\ cotizado/,
+        /4[.,]3 % del precio cotizado/,
       );
       const drift = cardOf("Variación de comisión");
       expect(drift).toHaveClass("is-warn");
@@ -1125,10 +1125,10 @@ describe("DashboardPage, process tab", () => {
       // The exact value and the percentages are there for the tiles too narrow to show them.
       const income = within(tile("Ingreso total")).getByRole("tooltip");
       expect(income).toHaveTextContent(/34[,\s.]?500|3[,\s.]?500[.,]50/);
-      expect(income).toHaveTextContent(/10[.,]1\ %\ del\ valor\ cotizado/);
+      expect(income).toHaveTextContent(/10[.,]1 % del valor cotizado/);
       expect(
         within(tile("Comisión total")).getByRole("tooltip"),
-      ).toHaveTextContent(/42[.,]9\ %\ del\ ingreso\ total/);
+      ).toHaveTextContent(/42[.,]9 % del ingreso total/);
     });
 
     it("lists the invoices without their quantity, with the currency in the headers and the money that differs", async () => {
