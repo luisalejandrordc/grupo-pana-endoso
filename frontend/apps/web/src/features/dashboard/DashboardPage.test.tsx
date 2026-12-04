@@ -164,6 +164,7 @@ const finance = {
     releaseProcessing: "800.00",
     toyotaAmount: "31000.00",
     commissionVariance: "-120.00",
+    commissionVariationSales: 1,
   },
   cash: {
     moneyIn: "34500.50",
@@ -195,6 +196,7 @@ const finance = {
       releaseProcessing: "0.00",
       toyotaAmount: "0.00",
       commissionVariance: "0.00",
+      commissionVariationSales: 0,
     },
     cancelled: { sales: 1, quotedValue: "10000.00" },
     cash: {
@@ -216,12 +218,23 @@ const finance = {
       }),
     ),
   },
-  monthly: [
+  trendUnit: "week",
+  trend: [
     {
-      month: "2026-11",
-      commission: "1500.00",
-      moneyIn: "34500.50",
+      start: "2026-11-09",
+      moneyIn: "10000.00",
+      moneyOut: "0.00",
+      invoicedCommission: "0.00",
+      invoicedAccessories: "0.00",
+      invoicedRelease: "0.00",
+    },
+    {
+      start: "2026-11-16",
+      moneyIn: "24500.50",
       moneyOut: "31000.00",
+      invoicedCommission: "1500.00",
+      invoicedAccessories: "1200.50",
+      invoicedRelease: "800.00",
     },
   ],
 };
@@ -607,7 +620,7 @@ describe("DashboardPage", () => {
       .getByRole("link", { name: /Ana Rojas/ })
       .closest("tr") as HTMLElement;
     expect(within(row).getByText("37")).toBeInTheDocument();
-    expect(within(row).getByText("84,4 %")).toBeInTheDocument();
+    expect(within(row).getByText(/84[.,]4\ %/)).toBeInTheDocument();
     expect(within(row).getByText(/138[,\s]?002[.,]00/)).toBeInTheDocument();
   });
 
@@ -877,16 +890,16 @@ describe("DashboardPage, process tab", () => {
     // 60 h of work against 72 h: 83% of the time, so a warning, and 12 h under.
     const warn = rowOf("2. Debida Diligencia");
     expect(within(warn).getByText("3 d")).toBeInTheDocument();
-    expect(within(warn).getByText("2,5 d")).toBeInTheDocument();
+    expect(within(warn).getByText(/2[.,]5\ d/)).toBeInTheDocument();
     expect(within(warn).getByText("−12 h")).toHaveClass("badge-warn");
-    expect(within(warn).getByText("−16,7 %")).toHaveClass("badge-warn");
+    expect(within(warn).getByText(/−16[.,]7\ %/)).toHaveClass("badge-warn");
     // 300 h against 288 h: past the deadline, so late.
     const late = rowOf("3. Liquidación");
     expect(within(late).getByText("+12 h")).toHaveClass("badge-late");
-    expect(within(late).getByText("+4,2 %")).toHaveClass("badge-late");
+    expect(within(late).getByText(/\+4[.,]2\ %/)).toHaveClass("badge-late");
     // 12,5 h against 288 h: well under 80%, so good.
     const good = rowOf("8. Trámite Aduanero");
-    expect(within(good).getByText("−11,5 d")).toHaveClass("badge-done");
+    expect(within(good).getByText(/−11[.,]5\ d/)).toHaveClass("badge-done");
   });
 
   it("summarizes the deadlines by task, only for tasks that have one, with a total", async () => {
@@ -994,8 +1007,8 @@ describe("DashboardPage, process tab", () => {
         "is-flat",
       );
       // 34 500,5 / (34 500,5 + 20 000) = 63,3 %, against 66,7 % before.
-      expect(cardOf("Cierre en valor")).toHaveTextContent("63,3 %");
-      expect(cardOf("Cierre en valor")).toHaveTextContent("Antes: 66,7 %");
+      expect(cardOf("Cierre en valor")).toHaveTextContent(/63[.,]3\ %/);
+      expect(cardOf("Cierre en valor")).toHaveTextContent(/Antes:\ 66[.,]7\ %/);
       for (const label of [
         "Valor de ventas completadas",
         "Cobrado",
@@ -1012,11 +1025,136 @@ describe("DashboardPage, process tab", () => {
       await openFinance();
       // 1 500 / 34 500,5 = 4,3 %
       expect(cardOf("Comisión final")).toHaveTextContent(
-        "4,3 % del precio cotizado",
+        /4[.,]3\ %\ del\ precio\ cotizado/,
       );
       const drift = cardOf("Variación de comisión");
       expect(drift).toHaveClass("is-warn");
       expect(drift.querySelector(".delta")).toBeNull();
+    });
+
+    it("counts as invoiced only what Grupo Pana invoices, never the Toyota invoice", async () => {
+      await openFinance();
+      const invoiced = cardOf("Facturado");
+      // 100 each: commission, accessories and release, without the Toyota one. 50 each before.
+      expect(invoiced.querySelector(".kpi-value")).toHaveTextContent(/300$/);
+      expect(invoiced).toHaveTextContent(/Antes: .*150/);
+      expect(within(invoiced).getByRole("tooltip")).toHaveTextContent(
+        /no es un ingreso de Grupo Pana/,
+      );
+    });
+
+    it("colors a few cards: green for what came in, amber for what waits, red for what was lost", async () => {
+      await openFinance();
+      for (const label of [
+        "Valor de ventas completadas",
+        "Cobrado",
+        "Flujo neto",
+        "Comisión final",
+      ]) {
+        expect(cardOf(label)).toHaveClass("is-done");
+      }
+      expect(cardOf("Por cobrar")).toHaveClass("is-warn");
+      expect(cardOf("Valor perdido por cancelaciones")).toHaveClass("is-late");
+      expect(cardOf("Ticket promedio")).not.toHaveClass("is-done");
+    });
+
+    it("compares the commission variation with the previous period and counts the sales behind it", async () => {
+      await openFinance();
+      const drift = cardOf("Variación de comisión");
+      expect(drift).toHaveTextContent("1 venta con variación");
+      expect(drift.querySelector(".delta")).not.toBeNull();
+      expect(drift).toHaveTextContent(/Antes: .*0/);
+    });
+
+    it("plots the money by week as columns with a line for the difference, and invoices under a menu", async () => {
+      const user = userEvent.setup();
+      await openFinance();
+      expect(
+        screen.getByRole("heading", { name: "Evolución semanal" }),
+      ).toBeInTheDocument();
+      const menu = screen.getByRole("button", {
+        name: "Cambiar lo que muestra el gráfico",
+      });
+      expect(menu).toHaveTextContent("Cobrado y pagado a Toyota");
+      expect(
+        screen.getByRole("img", {
+          name: /Dinero por semana: .*diferencia -6499\.5/,
+        }),
+      ).toBeInTheDocument();
+      await user.click(menu);
+      await user.click(
+        await screen.findByRole("menuitem", {
+          name: "Facturación de Grupo Pana",
+        }),
+      );
+      expect(
+        screen.getByRole("img", {
+          name: /Facturación por semana: .*comisión 1500, accesorios 1200\.5, trámite de liberación 800/,
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("lays the completed sales out by width: quoted, Toyota and income, and what the income is made of", async () => {
+      await openFinance();
+      const tile = (label: string) =>
+        Array.from(document.querySelectorAll<HTMLElement>(".share-tile")).find(
+          (t) => t.querySelector(".share-label")?.textContent === label,
+        ) as HTMLElement;
+      expect(
+        Array.from(document.querySelectorAll(".share-tile .share-label")).map(
+          (l) => l.textContent,
+        ),
+      ).toEqual([
+        "Valor cotizado",
+        "Monto final a Toyota",
+        "Ingreso total",
+        "Comisión total",
+        "Accesorios",
+        "Trámite de liberación",
+      ]);
+      // Toyota took 31 000 of 34 500,5 and Grupo Pana kept 3 500,5: the tiles' widths follow that.
+      const width = (label: string) => parseFloat(tile(label).style.flex);
+      expect(
+        width("Monto final a Toyota") / width("Ingreso total"),
+      ).toBeCloseTo(31000 / 3500.5, 1);
+      // The income is the commission plus the accessories plus the release processing.
+      expect(width("Comisión total") / width("Accesorios")).toBeCloseTo(
+        1500 / 1200.5,
+        1,
+      );
+      // The exact value and the percentages are there for the tiles too narrow to show them.
+      const income = within(tile("Ingreso total")).getByRole("tooltip");
+      expect(income).toHaveTextContent(/34[,\s.]?500|3[,\s.]?500[.,]50/);
+      expect(income).toHaveTextContent(/10[.,]1\ %\ del\ valor\ cotizado/);
+      expect(
+        within(tile("Comisión total")).getByRole("tooltip"),
+      ).toHaveTextContent(/42[.,]9\ %\ del\ ingreso\ total/);
+    });
+
+    it("lists the invoices without their quantity, with the currency in the headers and the money that differs", async () => {
+      await openFinance();
+      const heading = screen.getByRole("heading", {
+        name: "Facturas del periodo",
+      });
+      const card = heading.closest(".panel") as HTMLElement;
+      expect(card).toHaveTextContent("1 factura de cada tipo");
+      const table = within(card).getByRole("table");
+      expect(
+        within(table)
+          .getAllByRole("columnheader")
+          .map((th) => th.textContent),
+      ).toEqual([
+        "Factura",
+        "Monto (USD)",
+        "Con diferencia",
+        "Diferencia (USD)",
+      ]);
+      expect(table).not.toHaveTextContent("US$");
+      const toyotaRow = within(table)
+        .getByText("Toyota")
+        .closest("tr") as HTMLElement;
+      expect(within(toyotaRow).getByText("100.00")).toBeInTheDocument();
+      expect(within(toyotaRow).getByText("40.00")).toHaveClass("badge-warn");
     });
 
     it("counts the payments and invoices that differ and adds up how far they are", async () => {
