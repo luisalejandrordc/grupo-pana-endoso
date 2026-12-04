@@ -265,14 +265,18 @@ func TestFinanceCountsOnlyConfirmedAmounts(t *testing.T) {
 		len(got.Previous.Invoices) != 4 || got.Previous.Period.To >= got.Period.From {
 		t.Fatalf("previous = %+v", got.Previous)
 	}
-	var commission string
-	for _, m := range got.Monthly {
-		if m.Commission != "0.00" {
-			commission = m.Commission
+	// The money is told by week (the default period is 90 days) and every point carries all its amounts.
+	if got.TrendUnit != dashboard.UnitWeek || len(got.Trend) == 0 {
+		t.Fatalf("trend = %s %+v", got.TrendUnit, got.Trend)
+	}
+	for _, p := range got.Trend {
+		if len(p.Start) != 10 || p.MoneyIn == "" || p.MoneyOut == "" || p.InvoicedCommission == "" ||
+			p.InvoicedAccessories == "" || p.InvoicedRelease == "" {
+			t.Fatalf("trend point = %+v", p)
 		}
 	}
-	if commission != "1500.00" {
-		t.Fatalf("monthly = %+v", got.Monthly)
+	if c.CommissionVariationSales < 0 || c.CommissionVariationSales > c.Sales {
+		t.Fatalf("sales with a commission variation = %d of %d", c.CommissionVariationSales, c.Sales)
 	}
 }
 

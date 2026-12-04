@@ -23,7 +23,7 @@ func TestDefaultWindowIsTheLast90DaysInLimaTime(t *testing.T) {
 	if !w.start.Equal(time.Date(2026, 8, 25, 5, 0, 0, 0, time.UTC)) || !w.end.Equal(time.Date(2026, 11, 23, 5, 0, 0, 0, time.UTC)) {
 		t.Fatalf("instants = %v .. %v", w.start, w.end)
 	}
-	if got := w.months(); len(got) != 4 || got[0] != "2026-08" || got[3] != "2026-11" {
+	if got := w.buckets(UnitMonth); len(got) != 4 || got[0] != "2026-08-01" || got[3] != "2026-11-01" {
 		t.Fatalf("months = %v", got)
 	}
 }
