@@ -8,6 +8,7 @@ import {
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import type { Role } from "../../shared/types";
+import { PhoneField } from "../../shared/ui/PhoneField";
 import { customersApi, type ApiCustomer } from "./api";
 import { DeleteDialog, StatusDialog } from "./CustomerDialogs";
 import {
@@ -185,9 +186,10 @@ export function CustomerFormModal({
       setCheck({
         state: "failed",
         message:
-          error instanceof Error
+          (error instanceof Error
             ? error.message
-            : "La consulta automática falló. Ingrese los datos manualmente.",
+            : "La consulta automática falló.") +
+          " Puedes ingresar los datos manualmente.",
       });
     }
   }
@@ -291,7 +293,7 @@ export function CustomerFormModal({
         description={
           editing
             ? `${current?.displayName ?? ""} · ${current?.documentType} ${current?.documentNumber}`
-            : "Se creará la cuenta y se enviará un enlace de activación al correo de contacto ingresado."
+            : "Al ingresar el documento verificamos si el cliente ya existe; con un DNI o RUC también puedes autocompletar su nombre."
         }
         onClose={onClose}
         footer={
@@ -541,14 +543,18 @@ export function CustomerFormModal({
 
           <p className="form-section-title">Contacto</p>
           <div className="form-grid-two">
-            <Field label="Teléfono" error={errors.phone}>
-              <input
-                type="tel"
-                value={form.phone}
-                onChange={(event) => set("phone", event.target.value)}
-              />
-            </Field>
-            <Field label="Correo electrónico" error={errors.email}>
+            <PhoneField
+              label="Teléfono"
+              className="span-2"
+              value={form.phone}
+              onChange={(value) => set("phone", value)}
+              error={errors.phone}
+            />
+            <Field
+              label="Correo electrónico"
+              className="span-2"
+              error={errors.email}
+            >
               <input
                 type="email"
                 value={form.email}
