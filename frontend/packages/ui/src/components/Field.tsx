@@ -62,12 +62,15 @@ export function Field({
   hint,
   error,
   className = "",
+  prefix,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
   error?: string;
   className?: string;
+  /** A control that sits before the input, in the same row (a country code before a phone number). */
+  prefix?: ReactNode;
 }) {
   const id = useId();
   const messageId = `${id}-message`;
@@ -106,11 +109,22 @@ export function Field({
         <label className="field-label" htmlFor={id}>
           {label}
         </label>
-        {cloneElement(control, {
-          id,
-          "aria-invalid": error ? true : undefined,
-          "aria-describedby": describedBy,
-        })}
+        {prefix ? (
+          <div className="input-group">
+            {prefix}
+            {cloneElement(control, {
+              id,
+              "aria-invalid": error ? true : undefined,
+              "aria-describedby": describedBy,
+            })}
+          </div>
+        ) : (
+          cloneElement(control, {
+            id,
+            "aria-invalid": error ? true : undefined,
+            "aria-describedby": describedBy,
+          })
+        )}
         {(message || limit !== undefined) && (
           <div className="field-foot">
             {message}

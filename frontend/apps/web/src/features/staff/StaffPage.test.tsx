@@ -270,7 +270,7 @@ describe("StaffPage", () => {
         "ana@grupopana.pe",
       );
       expect(dialog.getByLabelText("Teléfono personal (opcional)")).toHaveValue(
-        "+51 999 111 222",
+        "999 111 222",
       );
       expect(dialog.getByLabelText("Correo personal (opcional)")).toHaveValue(
         "",
@@ -289,7 +289,7 @@ describe("StaffPage", () => {
 
       const phone = dialog.getByLabelText("Teléfono corporativo");
       await user.clear(phone);
-      await user.type(phone, "+51 1 555 0199");
+      await user.type(phone, "1 555 0199");
       await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
 
       await waitFor(() =>
@@ -340,7 +340,7 @@ describe("StaffPage", () => {
 
       const phone = dialog.getByLabelText("Teléfono corporativo");
       await user.clear(phone);
-      await user.type(phone, "+51 1 555 0111");
+      await user.type(phone, "1 555 0111");
       await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
       await waitFor(() => expect(onSelfUpdated).toHaveBeenCalledOnce());
     });
@@ -401,7 +401,7 @@ describe("StaffPage", () => {
       );
       await waitFor(() =>
         expect(dialog.getByLabelText("Teléfono corporativo")).toHaveValue(
-          "+51 1 555 0777",
+          "1 555 0777",
         ),
       );
       expect(dialog.getByLabelText("Nombres")).toHaveValue("Ana");
@@ -527,7 +527,7 @@ describe("StaffPage", () => {
         const record = await openRecord(user, "Ana Rojas");
         const phone = record.getByLabelText("Teléfono corporativo");
         await user.clear(phone);
-        await user.type(phone, "+51 1 555 0199");
+        await user.type(phone, "1 555 0199");
 
         await user.click(record.getByRole("button", { name: "Desactivar" }));
         await user.click(
@@ -536,7 +536,7 @@ describe("StaffPage", () => {
           ).getByRole("button", { name: "Desactivar" }),
         );
         await waitFor(() => expect(record.getByText("Inactivo")).toBeVisible());
-        expect(phone).toHaveValue("+51 1 555 0199");
+        expect(phone).toHaveValue("1 555 0199");
 
         await user.click(
           record.getByRole("button", { name: "Guardar cambios" }),
@@ -780,7 +780,7 @@ describe("StaffPage", () => {
       });
       await user.type(
         dialog.getByLabelText("Teléfono corporativo"),
-        "+51 1 555 0100",
+        "1 555 0100",
       );
       await user.type(
         dialog.getByLabelText("Correo corporativo"),
@@ -932,7 +932,7 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     });
     await user.type(
       dialog.getByLabelText("Teléfono corporativo"),
-      "+51 1 555 0100",
+      "1 555 0100",
     );
     await user.type(
       dialog.getByLabelText("Correo corporativo"),
@@ -967,7 +967,7 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     });
     await user.type(
       dialog.getByLabelText("Teléfono corporativo"),
-      "+51 1 555 0100",
+      "1 555 0100",
     );
     await user.type(
       dialog.getByLabelText("Correo corporativo"),
@@ -1235,5 +1235,202 @@ describe("StaffPage: hearing that the person exists before filling the form", ()
     await screen.findByRole("dialog", { name: "Ficha del colaborador" });
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(searches()).toHaveLength(0);
+  });
+});
+
+describe("StaffPage: the phones, with their country", () => {
+  async function openCreate() {
+    const { user } = setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo colaborador/ }),
+    );
+    return {
+      user,
+      dialog: within(screen.getByRole("dialog", { name: "Nuevo colaborador" })),
+    };
+  }
+  async function fillPerson(
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: ReturnType<typeof within>,
+  ) {
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.type(dialog.getByLabelText("Nombres"), "Luis");
+    await user.type(dialog.getByLabelText("Apellidos"), "Quispe");
+    fireEvent.change(dialog.getByLabelText("Fecha de nacimiento"), {
+      target: { value: "1990-01-01" },
+    });
+    fireEvent.change(dialog.getByLabelText("Fecha de contratación"), {
+      target: { value: "2024-02-01" },
+    });
+    await user.type(
+      dialog.getByLabelText("Correo corporativo"),
+      "luis@grupopana.pe",
+    );
+  }
+  const created = () =>
+    json(
+      { employee: employee({ id: "nuevo" }), activationLinkIssued: true },
+      201,
+    );
+  const sent = () =>
+    calling("POST", "/employees")[0].body as Record<string, unknown>;
+
+  it("starts both phones on Peru, +51", async () => {
+    const { dialog } = await openCreate();
+    for (const label of [
+      "Teléfono corporativo",
+      "Teléfono personal (opcional)",
+    ]) {
+      const country = dialog.getByLabelText(
+        `País de ${label}`,
+      ) as HTMLSelectElement;
+      expect(country.selectedOptions[0].textContent).toBe("Perú (+51)");
+      expect(within(country).getAllByRole("option").length).toBeGreaterThan(
+        240,
+      );
+    }
+  });
+
+  it("stores each phone with its own country, and the optional one only when given", async () => {
+    answers["POST /employees"] = created;
+    const { user, dialog } = await openCreate();
+    await fillPerson(user, dialog);
+    await user.type(
+      dialog.getByLabelText("Teléfono corporativo"),
+      "1 555 0100",
+    );
+    await user.selectOptions(
+      dialog.getByLabelText("País de Teléfono personal (opcional)"),
+      "CO",
+    );
+    await user.type(
+      dialog.getByLabelText("Teléfono personal (opcional)"),
+      "300 123 4567",
+    );
+    await user.click(dialog.getByRole("button", { name: "Crear colaborador" }));
+
+    await waitFor(() => expect(calling("POST", "/employees")).toHaveLength(1));
+    expect(sent()).toMatchObject({
+      businessPhone: "+51 1 555 0100",
+      personalPhone: "+57 300 123 4567",
+    });
+  });
+
+  it("sends no personal phone when none was typed, even if a country was chosen", async () => {
+    answers["POST /employees"] = created;
+    const { user, dialog } = await openCreate();
+    await fillPerson(user, dialog);
+    await user.type(dialog.getByLabelText("Teléfono corporativo"), "987654321");
+    await user.selectOptions(
+      dialog.getByLabelText("País de Teléfono personal (opcional)"),
+      "US",
+    );
+    await user.click(dialog.getByRole("button", { name: "Crear colaborador" }));
+    await waitFor(() => expect(calling("POST", "/employees")).toHaveLength(1));
+    expect(sent().businessPhone).toBe("+51 987654321");
+    expect(sent()).not.toHaveProperty("personalPhone");
+  });
+
+  it("says a phone with too few digits is not valid, next to it, without sending anything", async () => {
+    const { user, dialog } = await openCreate();
+    await fillPerson(user, dialog);
+    await user.type(dialog.getByLabelText("Teléfono corporativo"), "12345");
+    await user.click(dialog.getByRole("button", { name: "Crear colaborador" }));
+    expect(await dialog.findByText("El teléfono no es válido.")).toBeVisible();
+    expect(dialog.getByLabelText("Teléfono corporativo")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(calling("POST", "/employees")).toHaveLength(0);
+  });
+
+  it("shows each phone of a person as its country and its number", async () => {
+    answers["GET /employees"] = () =>
+      json({
+        items: [
+          employee({
+            id: "ana",
+            firstName: "Ana",
+            lastName: "Rojas",
+            businessPhone: "+34 612 345 678",
+            personalPhone: "+57 300 123 4567",
+          }),
+        ],
+        page: 1,
+        pageSize: 20,
+        total: 1,
+      });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Ana Rojas" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    const countryOf = (label: string) =>
+      (dialog.getByLabelText(`País de ${label}`) as HTMLSelectElement)
+        .selectedOptions[0].textContent;
+    expect(countryOf("Teléfono corporativo")).toBe("España (+34)");
+    expect(dialog.getByLabelText("Teléfono corporativo")).toHaveValue(
+      "612 345 678",
+    );
+    expect(countryOf("Teléfono personal (opcional)")).toBe("Colombia (+57)");
+    expect(dialog.getByLabelText("Teléfono personal (opcional)")).toHaveValue(
+      "300 123 4567",
+    );
+    expect(
+      dialog.getByRole("button", { name: "Guardar cambios" }),
+    ).toBeDisabled();
+  });
+
+  it("saves a changed country with the same number", async () => {
+    answers["PATCH /employees/ana"] = () => json({ ...ana, version: 4 });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Ana Rojas" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    await user.selectOptions(
+      dialog.getByLabelText("País de Teléfono corporativo"),
+      "CO",
+    );
+    await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(calling("PATCH", "/employees/ana")).toHaveLength(1),
+    );
+    expect(calling("PATCH", "/employees/ana")[0].body).toEqual({
+      version: 3,
+      businessPhone: "+57 1 555 0100",
+    });
+  });
+
+  it("does not stop saving something else because of a phone saved the old way", async () => {
+    const old = employee({
+      id: "ana",
+      firstName: "Ana",
+      lastName: "Rojas",
+      businessPhone: "(01) 555-0100",
+      personalPhone: "98765",
+    });
+    answers["GET /employees"] = () =>
+      json({ items: [old], page: 1, pageSize: 20, total: 1 });
+    answers["PATCH /employees/ana"] = () =>
+      json({ ...old, firstName: "Anita", version: 4 });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Ana Rojas" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    expect(dialog.getByLabelText("Teléfono corporativo")).toHaveValue(
+      "(01) 555-0100",
+    );
+    await user.clear(dialog.getByLabelText("Nombres"));
+    await user.type(dialog.getByLabelText("Nombres"), "Anita");
+    await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(calling("PATCH", "/employees/ana")).toHaveLength(1),
+    );
+    expect(calling("PATCH", "/employees/ana")[0].body).toEqual({
+      version: 3,
+      firstName: "Anita",
+    });
   });
 });

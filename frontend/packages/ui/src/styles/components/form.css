@@ -88,6 +88,22 @@ input[type="radio"] {
   font-size: var(--text-xs);
 }
 
+/* An input with a control before it, in one row: the control keeps its width, the input takes the rest. */
+.input-group {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.input-group > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-group > select {
+  flex: none;
+}
+
 /* The message (hint or error) on the left, the counter on the right. */
 .field-foot {
   display: flex;

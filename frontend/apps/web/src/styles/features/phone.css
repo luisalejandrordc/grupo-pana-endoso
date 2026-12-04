@@ -1,0 +1,78 @@
+/*
+ * The country of a phone, before its number: the flag and the code, small. The real select lies invisible over the
+ * whole box (so a click opens the native list, with the names, and keyboards, screen readers and phones' pickers
+ * keep working); what is seen is drawn under it.
+ */
+.phone-code {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 6.5rem;
+  min-height: 40px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.phone-code:hover {
+  border-color: var(--ink-4);
+}
+
+.phone-code:focus-within {
+  border-color: var(--ink);
+  box-shadow: var(--ring);
+}
+
+.phone-code:has(select:disabled) {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+.phone-code-face {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0 var(--space-3);
+  pointer-events: none;
+}
+
+.phone-code-dial {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.phone-code-face svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.phone-code-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.phone-code-select:disabled {
+  cursor: not-allowed;
+}
+
+/* A flag: a thin line around it, so white ones (Japan, Finland) do not disappear into the field. */
+.flag {
+  flex: none;
+  width: 24px;
+  height: 16px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 14%);
+  object-fit: cover;
+}
+
+.flag-empty {
+  background: var(--surface-3);
+}

@@ -1,3 +1,4 @@
+import { phoneProblem } from "../../shared/phone/phone";
 import { ApiError } from "@endosoflow/api";
 import type {
   ApiCustomer,
@@ -174,7 +175,6 @@ export function toUpdateBody(
   return { body: body as UpdateCustomerBody, changed };
 }
 
-const phonePattern = /^[0-9+()\-\s]{6,20}$/;
 const emailPattern = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** Quick checks before sending. The server stays the authority and its answers replace these. */
@@ -202,8 +202,10 @@ export function validateForm(form: CustomerForm): FormErrors {
   }
   required("nationality", "La nacionalidad es obligatoria.");
   if (!f.phone) errors.phone = "El teléfono es obligatorio.";
-  else if (!phonePattern.test(f.phone))
-    errors.phone = "El teléfono no es válido.";
+  else {
+    const problem = phoneProblem(f.phone);
+    if (problem) errors.phone = problem;
+  }
   if (!f.email) errors.email = "El correo es obligatorio.";
   else if (!emailPattern.test(f.email))
     errors.email = "El correo no es válido.";

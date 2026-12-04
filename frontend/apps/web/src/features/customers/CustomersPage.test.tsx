@@ -750,3 +750,130 @@ describe("hearing that the customer exists before filling the form", () => {
     expect(lookups()).toHaveLength(0);
   });
 });
+
+// ---- the phone, with its country ----
+
+describe("the phone of a customer", () => {
+  const openCreate = async () => {
+    const view = renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo cliente/ }),
+    );
+    return { ...view, user, dialog: within(await screen.findByRole("dialog")) };
+  };
+  const fillPerson = async (
+    user: ReturnType<typeof userEvent.setup>,
+    dialog: ReturnType<typeof within>,
+  ) => {
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.type(dialog.getByLabelText("Nombres"), "Rosa");
+    await user.type(dialog.getByLabelText("Apellidos"), "Mendoza");
+    await user.selectOptions(dialog.getByLabelText("Género"), "F");
+    await user.type(dialog.getByLabelText("Nacionalidad"), "Peruana");
+    await user.type(
+      dialog.getByLabelText("Correo electrónico"),
+      "rosa@test.pe",
+    );
+  };
+
+  it("starts on Peru and can be changed to any country", async () => {
+    const { dialog } = await openCreate();
+    const country = dialog.getByLabelText(
+      "País de Teléfono",
+    ) as HTMLSelectElement;
+    expect(country.selectedOptions[0].textContent).toBe("Perú (+51)");
+    expect(within(country).getAllByRole("option").length).toBeGreaterThan(240);
+  });
+
+  it("stores the phone in international form, with the country chosen", async () => {
+    override = (call) =>
+      call.method === "POST" && call.path === "/customers"
+        ? json(person(), 201)
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await fillPerson(user, dialog);
+    await user.selectOptions(dialog.getByLabelText("País de Teléfono"), "CO");
+    await user.type(dialog.getByLabelText("Teléfono"), "300 123 4567");
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "POST" && c.path === "/customers"),
+      ).toBe(true),
+    );
+    const body = calls.find(
+      (c) => c.method === "POST" && c.path === "/customers",
+    )!.body;
+    expect(body).toMatchObject({
+      phone: "+57 300 123 4567",
+      email: "rosa@test.pe",
+    });
+  });
+
+  it("stores a Peruvian phone with +51 when the country was never touched", async () => {
+    override = (call) =>
+      call.method === "POST" && call.path === "/customers"
+        ? json(person(), 201)
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await fillPerson(user, dialog);
+    await user.type(dialog.getByLabelText("Teléfono"), "987654321");
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "POST" && c.path === "/customers"),
+      ).toBe(true),
+    );
+    expect(
+      calls.find((c) => c.method === "POST" && c.path === "/customers")!.body,
+    ).toMatchObject({ phone: "+51 987654321" });
+  });
+
+  it("asks for the phone when there is none, and says one with too few digits is not valid", async () => {
+    const { user, dialog } = await openCreate();
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    expect(
+      await dialog.findByText("El teléfono es obligatorio."),
+    ).toBeVisible();
+
+    await user.type(dialog.getByLabelText("Teléfono"), "98765");
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    expect(await dialog.findByText("El teléfono no es válido.")).toBeVisible();
+    expect(
+      calls.some((c) => c.method === "POST" && c.path === "/customers"),
+    ).toBe(false);
+  });
+
+  it("shows the phone of an existing customer as its country and its number", async () => {
+    customers = [person({ phone: "+57 300 123 4567" })];
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    const country = dialog.getByLabelText(
+      "País de Teléfono",
+    ) as HTMLSelectElement;
+    expect(country.selectedOptions[0].textContent).toBe("Colombia (+57)");
+    expect(dialog.getByLabelText("Teléfono")).toHaveValue("300 123 4567");
+    // Nothing to save until something is changed.
+    expect(
+      dialog.getByRole("button", { name: "Guardar cambios" }),
+    ).toBeDisabled();
+  });
+
+  it("shows a phone saved before there was a country as Peruvian, and saves nothing for it", async () => {
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    const country = dialog.getByLabelText(
+      "País de Teléfono",
+    ) as HTMLSelectElement;
+    expect(country.selectedOptions[0].textContent).toBe("Perú (+51)");
+    expect(dialog.getByLabelText("Teléfono")).toHaveValue("999111222");
+    expect(
+      dialog.getByRole("button", { name: "Guardar cambios" }),
+    ).toBeDisabled();
+  });
+});
