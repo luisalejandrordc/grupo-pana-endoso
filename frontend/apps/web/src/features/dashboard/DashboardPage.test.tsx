@@ -150,6 +150,10 @@ const finance = {
     quotedValue: "69001.00",
     finalCommission: "1500.00",
     provisionalCommission: "2500.00",
+    awaitingPaymentSales: 3,
+    awaitingPaymentValue: "90000.00",
+    toyotaDueSales: 1,
+    toyotaDueValue: "31000.00",
   },
   completed: {
     sales: 1,
@@ -159,23 +163,59 @@ const finance = {
     accessories: "1200.50",
     releaseProcessing: "800.00",
     toyotaAmount: "31000.00",
+    commissionVariance: "-120.00",
   },
   cash: {
     moneyIn: "34500.50",
     moneyOut: "31000.00",
     net: "3500.50",
     paymentMismatches: 0,
+    mismatchAmount: "0.00",
     heldInActiveSales: "0.00",
     inCancelledSales: "0.00",
   },
   invoices: ["toyota", "commission", "accessories", "release_processing"].map(
-    (kind) => ({
+    (kind, i) => ({
       kind,
       count: 1,
       amount: "100.00",
-      mismatches: 0,
+      mismatches: i === 0 ? 1 : 0,
+      mismatchAmount: i === 0 ? "40.00" : "0.00",
     }),
   ),
+  cancelled: { sales: 2, quotedValue: "20000.00" },
+  previous: {
+    period: { from: "2026-05-27", to: "2026-08-24" },
+    completed: {
+      sales: 2,
+      quotedValue: "20000.00",
+      commission: "1000.00",
+      averageCommission: "500.00",
+      accessories: "0.00",
+      releaseProcessing: "0.00",
+      toyotaAmount: "0.00",
+      commissionVariance: "0.00",
+    },
+    cancelled: { sales: 1, quotedValue: "10000.00" },
+    cash: {
+      moneyIn: "10000.00",
+      moneyOut: "8000.00",
+      net: "2000.00",
+      paymentMismatches: 0,
+      mismatchAmount: "0.00",
+      heldInActiveSales: "0.00",
+      inCancelledSales: "0.00",
+    },
+    invoices: ["toyota", "commission", "accessories", "release_processing"].map(
+      (kind) => ({
+        kind,
+        count: 1,
+        amount: "50.00",
+        mismatches: 0,
+        mismatchAmount: "0.00",
+      }),
+    ),
+  },
   monthly: [
     {
       month: "2026-11",
@@ -523,9 +563,9 @@ describe("DashboardPage", () => {
     await screen.findByText("Ventas activas");
     expect(calls.some((c) => c.path === "/dashboard/finance")).toBe(false);
     await user.click(screen.getByRole("tab", { name: "Finanzas" }));
-    expect(await screen.findByText("Comisión provisional")).toBeInTheDocument();
+    expect(await screen.findByText("Comisión esperada")).toBeInTheDocument();
     expect(screen.getByText(/no ingresos contables/)).toBeInTheDocument();
-    expect(screen.getAllByText(/34[,\s]?500[.,]50/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/34[,\s]?50[01]/).length).toBeGreaterThan(0);
   });
 
   it("explains a failure and lets the person retry", async () => {
@@ -872,5 +912,120 @@ describe("DashboardPage, process tab", () => {
       screen.queryByText("Cancelaciones por tarea"),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("Tiempos por tarea")).not.toBeInTheDocument();
+  });
+
+  describe("finance cards", () => {
+    const cardOf = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(".kpi")).find(
+        (card) => card.querySelector(".kpi-label")?.textContent === label,
+      ) as HTMLElement;
+
+    async function openFinance() {
+      renderPage("sales_manager", "/dashboard?tab=finance");
+      await screen.findByText("Comisión esperada");
+    }
+
+    it("groups the cards in today's positions and the period's flows, in the order of the design", async () => {
+      await openFinance();
+      const labels = Array.from(document.querySelectorAll(".kpi-label")).map(
+        (l) => l.textContent,
+      );
+      expect(labels).toEqual([
+        "Valor en curso",
+        "Por cobrar",
+        "Por pagar a Toyota",
+        "Comisión esperada",
+        "Valor de ventas completadas",
+        "Ticket promedio",
+        "Valor perdido por cancelaciones",
+        "Cierre en valor",
+        "Cobrado",
+        "Pagado a Toyota",
+        "Flujo neto",
+        "Facturado",
+        "Comisión final",
+        "Comisión promedio",
+        "Variación de comisión",
+        "Diferencias de monto",
+      ]);
+      expect(screen.getByRole("heading", { name: "Hoy" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "En el periodo" }),
+      ).toBeInTheDocument();
+    });
+
+    it("tells what is left to collect, to pay Toyota and expected as commission", async () => {
+      await openFinance();
+      expect(cardOf("Valor en curso")).toHaveTextContent(/69[,\s.]?001/);
+      expect(cardOf("Valor en curso")).toHaveTextContent("2 ventas activas");
+      expect(cardOf("Por cobrar")).toHaveTextContent(/90[,\s.]?000/);
+      expect(cardOf("Por cobrar")).toHaveTextContent(
+        "3 ventas esperando el pago",
+      );
+      expect(cardOf("Por pagar a Toyota")).toHaveTextContent(/31[,\s.]?000/);
+      expect(cardOf("Por pagar a Toyota")).toHaveTextContent(
+        "1 venta ya cobrada",
+      );
+      expect(cardOf("Comisión esperada")).toHaveTextContent(/4[,\s.]?000/);
+      expect(cardOf("Comisión esperada")).toHaveTextContent(
+        /USD 1[,\s.]?500 final · USD 2[,\s.]?500 provisional/,
+      );
+      // Only the cards that need an explanation carry the info icon.
+      expect(
+        within(cardOf("Valor en curso")).queryByRole("tooltip"),
+      ).toBeNull();
+      expect(
+        within(cardOf("Por cobrar")).getByRole("tooltip"),
+      ).toBeInTheDocument();
+    });
+
+    it("compares the period flows with the previous period and shows whole dollars", async () => {
+      await openFinance();
+      const sold = cardOf("Valor de ventas completadas");
+      expect(sold).toHaveTextContent(/34[,\s.]?50[01]/);
+      expect(sold).toHaveTextContent(/Antes: .*20[,\s.]?000/);
+      expect(sold.querySelector(".delta")).toHaveClass("is-good");
+      // Lost value going up is bad news.
+      expect(
+        cardOf("Valor perdido por cancelaciones").querySelector(".delta"),
+      ).toHaveClass("is-bad");
+      // Paying Toyota is neutral whatever way it moves.
+      expect(cardOf("Pagado a Toyota").querySelector(".delta")).toHaveClass(
+        "is-flat",
+      );
+      // 34 500,5 / (34 500,5 + 20 000) = 63,3 %, against 66,7 % before.
+      expect(cardOf("Cierre en valor")).toHaveTextContent("63,3 %");
+      expect(cardOf("Cierre en valor")).toHaveTextContent("Antes: 66,7 %");
+      for (const label of [
+        "Valor de ventas completadas",
+        "Cobrado",
+        "Facturado",
+        "Comisión final",
+      ]) {
+        expect(
+          cardOf(label).querySelector(".kpi-value")?.textContent,
+        ).not.toMatch(/[.,]\d{2}(?!\d)/);
+      }
+    });
+
+    it("shows the commission as a share of the price and warns when the liquidation lowered it", async () => {
+      await openFinance();
+      // 1 500 / 34 500,5 = 4,3 %
+      expect(cardOf("Comisión final")).toHaveTextContent(
+        "4,3 % del precio cotizado",
+      );
+      const drift = cardOf("Variación de comisión");
+      expect(drift).toHaveClass("is-warn");
+      expect(drift.querySelector(".delta")).toBeNull();
+    });
+
+    it("counts the payments and invoices that differ and adds up how far they are", async () => {
+      await openFinance();
+      const differences = cardOf("Diferencias de monto");
+      expect(differences.querySelector(".kpi-value")).toHaveTextContent("1");
+      expect(differences).toHaveTextContent("Diferencia total USD 40");
+      expect(differences).toHaveClass("is-warn");
+      expect(differences).toHaveTextContent("Antes: 0");
+    });
   });
 });
