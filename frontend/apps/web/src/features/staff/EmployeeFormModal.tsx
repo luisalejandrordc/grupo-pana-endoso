@@ -11,6 +11,8 @@ import {
   ExistsCard,
 } from "../../shared/lookup/ExistenceNotice";
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
+import { phoneProblem } from "../../shared/phone/phone";
+import { PhoneField } from "../../shared/ui/PhoneField";
 import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import { LockedNameHint, LookupNotice } from "../../shared/lookup/LookupNotice";
 import {
@@ -215,6 +217,21 @@ export function EmployeeFormModal({
     event.preventDefault();
     setBanner(null);
     setErrors({});
+    // A phone is checked before sending, when it is new or has changed (an older one is left as it was).
+    const phoneErrors: Record<string, string> = {};
+    for (const key of ["businessPhone", "personalPhone"] as const) {
+      const before = current
+        ? key === "personalPhone"
+          ? (current.personalPhone ?? "")
+          : current.businessPhone
+        : "";
+      const problem = form[key].trim() !== before && phoneProblem(form[key]);
+      if (problem) phoneErrors[key] = problem;
+    }
+    if (Object.keys(phoneErrors).length > 0) {
+      setErrors(phoneErrors);
+      return;
+    }
     try {
       if (current) {
         const body = toUpdateBody(current, form);
@@ -408,17 +425,27 @@ export function EmployeeFormModal({
           <div className="form-section">
             <p className="form-section-title">Contacto</p>
             <div className="form-grid-two">
-              <Field label="Teléfono corporativo" error={errors.businessPhone}>
-                <input required type="tel" {...text("businessPhone")} />
-              </Field>
+              <PhoneField
+                label="Teléfono corporativo"
+                className="span-2"
+                required
+                value={form.businessPhone}
+                onChange={(value) =>
+                  setForm((old) => ({ ...old, businessPhone: value }))
+                }
+                error={errors.businessPhone}
+              />
+              <PhoneField
+                label="Teléfono personal (opcional)"
+                className="span-2"
+                value={form.personalPhone}
+                onChange={(value) =>
+                  setForm((old) => ({ ...old, personalPhone: value }))
+                }
+                error={errors.personalPhone}
+              />
               <Field label="Correo corporativo" error={errors.businessEmail}>
                 <input required type="email" {...text("businessEmail")} />
-              </Field>
-              <Field
-                label="Teléfono personal (opcional)"
-                error={errors.personalPhone}
-              >
-                <input type="tel" {...text("personalPhone")} />
               </Field>
               <Field
                 label="Correo personal (opcional)"

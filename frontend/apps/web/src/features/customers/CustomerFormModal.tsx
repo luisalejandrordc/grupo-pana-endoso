@@ -293,7 +293,7 @@ export function CustomerFormModal({
         description={
           editing
             ? `${current?.displayName ?? ""} · ${current?.documentType} ${current?.documentNumber}`
-            : "Al ingresar el documento verificamos si el cliente ya existe; con un DNI o RUC también puedes autocompletar su nombre."
+            : "Se creará la cuenta y se enviará un enlace de activación al correo de contacto ingresado."
         }
         onClose={onClose}
         footer={
