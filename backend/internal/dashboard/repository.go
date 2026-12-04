@@ -42,8 +42,21 @@ func loadSaleCounts(ctx context.Context, q querier, w window, f Filter) (saleCou
 	return c, err
 }
 
-// loadTrend counts the created, completed and cancelled sales of every month of the window, zeros included.
-func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint, error) {
+// bucketSQL turns the moment of an event into the first day of its bucket, as YYYY-MM-DD, in Lima time. The
+// column it reads is called "happened".
+func bucketSQL(unit string) string {
+	local := "happened AT TIME ZONE " + limaSQL
+	switch unit {
+	case UnitDay:
+		return "to_char(" + local + ", 'YYYY-MM-DD')"
+	case UnitWeek:
+		return "to_char(date_trunc('week', " + local + "), 'YYYY-MM-DD')"
+	}
+	return "to_char(date_trunc('month', " + local + "), 'YYYY-MM-DD')"
+}
+
+// loadTrend counts the created, completed and cancelled sales of every bucket of the window, zeros included.
+func loadTrend(ctx context.Context, q querier, w window, f Filter, unit string) ([]TrendPoint, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	where := f.where(&b, "s")
@@ -57,25 +70,25 @@ func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint
 			SELECT 'cancelled', s.cancelled_at FROM sale_registers s
 				WHERE `+where+` AND s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+`
 		)
-		SELECT to_char(happened AT TIME ZONE `+limaSQL+`, 'YYYY-MM'), kind, count(*) FROM ev GROUP BY 1, 2`, b.args...)
+		SELECT `+bucketSQL(unit)+`, kind, count(*) FROM ev GROUP BY 1, 2`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	points := map[string]*TrendPoint{}
-	months := w.months()
-	out := make([]TrendPoint, len(months))
-	for i, m := range months {
-		out[i].Month = m
-		points[m] = &out[i]
+	starts := w.buckets(unit)
+	out := make([]TrendPoint, len(starts))
+	for i, start := range starts {
+		out[i].Start = start
+		points[start] = &out[i]
 	}
 	for rows.Next() {
-		var month, kind string
+		var start, kind string
 		var n int
-		if err := rows.Scan(&month, &kind, &n); err != nil {
+		if err := rows.Scan(&start, &kind, &n); err != nil {
 			return nil, err
 		}
-		p := points[month]
+		p := points[start]
 		if p == nil {
 			continue
 		}
@@ -91,16 +104,42 @@ func loadTrend(ctx context.Context, q querier, w window, f Filter) ([]TrendPoint
 	return out, rows.Err()
 }
 
-// loadMilestoneLoad counts the active sales in each of the six milestones, by the same derived state the
-// customer portal uses.
-func loadMilestoneLoad(ctx context.Context, q querier, f Filter) ([]MilestoneLoad, error) {
+// activeTaskJoins starts from every active sale and its current task (with its deadline and eligibility), the
+// base of every "how are the active sales doing" count. It needs the sale filter in the WHERE.
+const activeTaskJoins = `FROM sale_registers s
+	JOIN v_sale_current_task c ON c.sale_id = s.id
+	JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+	LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
+	LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id`
+
+// activeStatusSQL counts, over the rows of activeTaskJoins, the sales and how many of them are overdue,
+// approaching their deadline or stalled. The rest are on time. These are the rules of the attention list, in one
+// place, so every screen that splits the active sales agrees with it.
+func activeStatusSQL(now, stalledBefore string) string {
+	return `count(*) AS total,
+		count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < ` + now + `) AS overdue,
+		count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= ` + now + ` AND v.approaching_at <= ` + now + `) AS approaching,
+		count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < ` + stalledBefore + `) AS stalled`
+}
+
+// loadMilestoneLoad counts the active sales in each of the six milestones and how each is doing. A sale is in
+// the milestone of its current task, and is classed by that task with the same rules as the attention list.
+func loadMilestoneLoad(ctx context.Context, q querier, f Filter, now time.Time) ([]MilestoneLoad, error) {
 	var b builder
+	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT m.milestone_number, m.name_es, count(vm.sale_id)
+	rows, err := q.Query(ctx, `SELECT m.milestone_number, m.name_es,
+			coalesce(x.total, 0), coalesce(x.overdue, 0), coalesce(x.approaching, 0), coalesce(x.stalled, 0)
 		FROM milestone_definitions m
-		LEFT JOIN v_sale_milestones vm ON vm.milestone_number = m.milestone_number AND vm.state = 'in_progress'
-			AND vm.sale_id IN (SELECT s.id FROM sale_registers s WHERE s.overall_state = 'active' AND `+where+`)
-		GROUP BY m.milestone_number, m.name_es ORDER BY m.milestone_number`, b.args...)
+		LEFT JOIN (
+			SELECT d.milestone_number, `+activeStatusSQL(nowArg, stalledBefore)+`
+			`+activeTaskJoins+`
+			JOIN task_definitions d ON d.task_number = t.task_number
+			WHERE s.overall_state = 'active' AND `+where+`
+			GROUP BY d.milestone_number
+		) x ON x.milestone_number = m.milestone_number
+		ORDER BY m.milestone_number`, b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,9 +147,10 @@ func loadMilestoneLoad(ctx context.Context, q querier, f Filter) ([]MilestoneLoa
 	out := []MilestoneLoad{}
 	for rows.Next() {
 		var m MilestoneLoad
-		if err := rows.Scan(&m.Number, &m.Name, &m.ActiveSales); err != nil {
+		if err := rows.Scan(&m.Number, &m.Name, &m.ActiveSales, &m.Overdue, &m.Approaching, &m.Stalled); err != nil {
 			return nil, err
 		}
+		m.OnTime = m.ActiveSales - m.Overdue - m.Approaching - m.Stalled
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -193,57 +233,81 @@ func sortAttention(items []AttentionItem) {
 
 // --- process ---
 
-func loadCycleTime(ctx context.Context, q querier, w window, f Filter) (CycleTime, error) {
-	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
-	where := f.where(&b, "s")
-	days := epochIn("s.completed_at - s.created_at", "86400.0")
-	var c CycleTime
-	err := q.QueryRow(ctx, `SELECT count(*),
-			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+days+`),
-			percentile_cont(0.9) WITHIN GROUP (ORDER BY `+days+`)
-		FROM sale_registers s
-		WHERE s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where, b.args...).Scan(&c.SampleSize, &c.MedianDays, &c.P90Days)
-	c.MedianDays, c.P90Days = round1(c.MedianDays), round1(c.P90Days)
-	return c, err
-}
-
-// loadReopenedTasks counts the completed tasks that were reopened in the period, the plainest sign of rework.
-func loadReopenedTasks(ctx context.Context, q querier, w window, f Filter) (int, error) {
+// loadCycleTime is how long the sales completed in the window took, from being created to being completed: how
+// many there were and the median in days.
+func loadCycleTime(ctx context.Context, q querier, w window, f Filter) (int, *float64, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	where := f.where(&b, "s")
 	var n int
-	err := q.QueryRow(ctx, `SELECT count(*) FROM audit_logs l JOIN sale_registers s ON s.id = l.sale_id
-		WHERE l.entity_type = 'task_instance' AND l.action = 'REOPENED'
+	var median *float64
+	err := q.QueryRow(ctx, `SELECT count(*),
+			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+epochIn("s.completed_at - s.created_at", "86400.0")+`)
+		FROM sale_registers s
+		WHERE s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where, b.args...).Scan(&n, &median)
+	return n, round1(median), err
+}
+
+// loadReprocesses counts the tasks that were reopened or corrected after being completed during the window, each
+// task once however many times it was touched. Reopening a completed sale also logs an event on the sale itself,
+// which is not counted: only the events on the tasks are.
+func loadReprocesses(ctx context.Context, q querier, w window, f Filter) (int, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var n int
+	err := q.QueryRow(ctx, `SELECT count(DISTINCT l.entity_id) FROM audit_logs l JOIN sale_registers s ON s.id = l.sale_id
+		WHERE l.entity_type = 'task_instance' AND l.action IN ('REOPENED', 'CORRECTED')
 			AND l.created_at >= `+from+` AND l.created_at < `+to+` AND `+where, b.args...).Scan(&n)
 	return n, err
 }
 
-// loadTaskStats returns one row per task. ActiveSales counts the active sales whose current task it is;
-// the other numbers come from the tasks completed in the period.
-func loadTaskStats(ctx context.Context, q querier, w window, f Filter) ([]TaskStats, error) {
+// completionTotals are the tasks completed in a window: all of them, and the ones with a deadline split into
+// completed before it and after it.
+type completionTotals struct{ completed, onTime, late int }
+
+func loadCompletionTotals(ctx context.Context, q querier, w window, f Filter) (completionTotals, error) {
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var c completionTotals
+	err := q.QueryRow(ctx, `SELECT count(*),
+			count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')),
+			count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue'))
+		FROM task_instances t JOIN sale_registers s ON s.id = t.sale_id
+		WHERE t.status = 'completed' AND t.completed_at >= `+from+` AND t.completed_at < `+to+` AND `+where, b.args...).
+		Scan(&c.completed, &c.onTime, &c.late)
+	return c, err
+}
+
+// loadTaskStats returns one row per task. Active splits the active sales whose current task it is by how they are
+// doing; the other numbers come from the tasks completed in the window.
+func loadTaskStats(ctx context.Context, q querier, w window, f Filter, now time.Time) ([]TaskStats, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
 	work := epochIn("t.completed_at - t.started_at", "3600.0")
 	wait := epochIn("t.started_at - e.eligible_at", "3600.0")
 	rows, err := q.Query(ctx, `SELECT d.task_number, d.name_es, d.milestone_number, d.recommended_duration_hours,
-			coalesce(act.n, 0), coalesce(st.completed, 0), st.median_work, st.median_wait,
-			coalesce(st.on_time, 0), coalesce(st.late, 0)
+			coalesce(act.total, 0), coalesce(act.overdue, 0), coalesce(act.approaching, 0), coalesce(act.stalled, 0),
+			coalesce(st.completed, 0), st.median_work, st.median_wait,
+			coalesce(st.early, 0), coalesce(st.approaching, 0), coalesce(st.late, 0)
 		FROM task_definitions d
 		LEFT JOIN (
-			SELECT c.current_task_number AS task_number, count(*) AS n
-			FROM sale_registers s JOIN v_sale_current_task c ON c.sale_id = s.id
+			SELECT t.task_number, `+activeStatusSQL(nowArg, stalledBefore)+`
+			`+activeTaskJoins+`
 			WHERE s.overall_state = 'active' AND `+where+`
-			GROUP BY 1
+			GROUP BY t.task_number
 		) act ON act.task_number = d.task_number
 		LEFT JOIN (
 			SELECT t.task_number, count(*) AS completed,
 				percentile_cont(0.5) WITHIN GROUP (ORDER BY `+work+`) AS median_work,
 				percentile_cont(0.5) WITHIN GROUP (ORDER BY `+wait+`)
 					FILTER (WHERE e.eligible_at IS NOT NULL AND t.started_at >= e.eligible_at) AS median_wait,
-				count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')) AS on_time,
+				count(*) FILTER (WHERE t.completion_phase = 'early') AS early,
+				count(*) FILTER (WHERE t.completion_phase = 'in_approaching') AS approaching,
 				count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue')) AS late
 			FROM task_instances t
 			JOIN sale_registers s ON s.id = t.sale_id
@@ -259,62 +323,17 @@ func loadTaskStats(ctx context.Context, q querier, w window, f Filter) ([]TaskSt
 	out := []TaskStats{}
 	for rows.Next() {
 		var t TaskStats
-		if err := rows.Scan(&t.Number, &t.Name, &t.Milestone, &t.RecommendedHours, &t.ActiveSales, &t.CompletedInPeriod,
-			&t.MedianWorkHours, &t.MedianWaitHours, &t.OnTime, &t.Late); err != nil {
+		if err := rows.Scan(&t.Number, &t.Name, &t.Milestone, &t.RecommendedHours,
+			&t.Active.Total, &t.Active.Overdue, &t.Active.Approaching, &t.Active.Stalled,
+			&t.CompletedInPeriod, &t.MedianWorkHours, &t.MedianWaitHours, &t.Early, &t.Approaching, &t.Late); err != nil {
 			return nil, err
 		}
+		t.Active.OnTime = t.Active.Total - t.Active.Overdue - t.Active.Approaching - t.Active.Stalled
 		t.MedianWorkHours, t.MedianWaitHours = round1(t.MedianWorkHours), round1(t.MedianWaitHours)
 		if t.RecommendedHours != nil {
-			t.OnTimeRate = rate(t.OnTime, t.Late)
+			t.OnTimeRate = rate(t.Early+t.Approaching, t.Late)
 		}
 		out = append(out, t)
-	}
-	return out, rows.Err()
-}
-
-func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Cancellations, error) {
-	out := Cancellations{ByCategory: []CategoryCount{}, ByTask: []TaskCount{}}
-
-	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
-	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*) FROM sale_registers s
-		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
-		GROUP BY 1 ORDER BY 2 DESC, 1`, b.args...)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var c CategoryCount
-		if err := rows.Scan(&c.Category, &c.Count); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.Total += c.Count
-		out.ByCategory = append(out.ByCategory, c)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return out, err
-	}
-
-	var b2 builder
-	from, to = b2.ts(w.start), b2.ts(w.end)
-	where = f.where(&b2, "s")
-	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*) FROM sale_registers s
-		JOIN task_definitions d ON d.task_number = s.cancelled_at_task_number
-		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
-		GROUP BY 1, 2 ORDER BY 1`, b2.args...)
-	if err != nil {
-		return out, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var c TaskCount
-		if err := rows.Scan(&c.Number, &c.Name, &c.Count); err != nil {
-			return out, err
-		}
-		out.ByTask = append(out.ByTask, c)
 	}
 	return out, rows.Err()
 }
@@ -325,6 +344,7 @@ func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Canc
 // package, never input.
 type mixGroup struct {
 	key, label, groupBy string
+	join                string // an extra JOIN on the sales, "" for none
 	limit               int
 }
 
@@ -332,6 +352,7 @@ var (
 	groupModels        = mixGroup{key: "s.vehicle_model_id::text", label: "max(s.vehicle_model_name_snapshot)", groupBy: "s.vehicle_model_id", limit: 8}
 	groupVersions      = mixGroup{key: "s.vehicle_version_id::text", label: "max(s.vehicle_model_name_snapshot || ' ' || s.vehicle_version_name_snapshot)", groupBy: "s.vehicle_version_id", limit: 8}
 	groupColors        = mixGroup{key: "lower(s.vehicle_color_name_snapshot)", label: "min(s.vehicle_color_name_snapshot)", groupBy: "lower(s.vehicle_color_name_snapshot)", limit: 8}
+	groupCategories    = mixGroup{key: "c.category::text", label: "c.category::text", groupBy: "c.category", join: "JOIN vehicle_model_categories c ON c.model_id = s.vehicle_model_id", limit: 8}
 	groupCustomerTypes = mixGroup{key: "s.customer_type_snapshot::text", label: "s.customer_type_snapshot::text", groupBy: "s.customer_type_snapshot"}
 	groupTemperatures  = mixGroup{key: "s.sale_temperature::text", label: "s.sale_temperature::text", groupBy: "s.sale_temperature"}
 )
@@ -344,7 +365,7 @@ func loadMix(ctx context.Context, q querier, w window, f Filter, g mixGroup) ([]
 			count(*) FILTER (WHERE s.overall_state = 'active'),
 			count(*) FILTER (WHERE s.overall_state = 'completed'),
 			count(*) FILTER (WHERE s.overall_state = 'cancelled')
-		FROM sale_registers s
+		FROM sale_registers s ` + g.join + `
 		WHERE s.created_at >= ` + from + ` AND s.created_at < ` + to + ` AND ` + where + `
 		GROUP BY ` + g.groupBy + ` ORDER BY 3 DESC, 2`
 	if g.limit > 0 {
@@ -366,6 +387,73 @@ func loadMix(ctx context.Context, q querier, w window, f Filter, g mixGroup) ([]
 	return out, rows.Err()
 }
 
+// loadDistinct counts the different models, versions, colors and customers among the sales created in the
+// period. Created, not "in play": an active sale from before the period says nothing about this period's demand,
+// and it is the same set the mix charts show.
+func loadDistinct(ctx context.Context, q querier, w window, f Filter) (MarketDistinct, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var d MarketDistinct
+	err := q.QueryRow(ctx, `SELECT count(DISTINCT s.vehicle_model_id), count(DISTINCT s.vehicle_version_id),
+			count(DISTINCT lower(s.vehicle_color_name_snapshot)), count(DISTINCT s.customer_id)
+		FROM sale_registers s
+		WHERE s.created_at >= `+from+` AND s.created_at < `+to+` AND `+where, b.args...).
+		Scan(&d.Models, &d.Versions, &d.Colors, &d.Customers)
+	return d, err
+}
+
+func loadCancellations(ctx context.Context, q querier, w window, f Filter) (Cancellations, error) {
+	out := Cancellations{ByCategory: []CategoryCount{}, ByTask: []TaskCount{}}
+
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	rows, err := q.Query(ctx, `SELECT s.cancellation_category::text, count(*), `+money("f.quoted_final_price", "true")+`
+		FROM sale_registers s
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
+		GROUP BY 1 ORDER BY 2 DESC, 1`, b.args...)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var c CategoryCount
+		if err := rows.Scan(&c.Category, &c.Count, &c.Amount); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Total += c.Count
+		out.ByCategory = append(out.ByCategory, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+
+	var b2 builder
+	from, to = b2.ts(w.start), b2.ts(w.end)
+	where = f.where(&b2, "s")
+	rows, err = q.Query(ctx, `SELECT s.cancelled_at_task_number, d.name_es, count(*), `+money("f.quoted_final_price", "true")+`
+		FROM sale_registers s
+		JOIN task_definitions d ON d.task_number = s.cancelled_at_task_number
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where+`
+		GROUP BY 1, 2 ORDER BY 1`, b2.args...)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c TaskCount
+		if err := rows.Scan(&c.Number, &c.Name, &c.Count, &c.Amount); err != nil {
+			return out, err
+		}
+		out.ByTask = append(out.ByTask, c)
+	}
+	return out, rows.Err()
+}
+
 // --- finance ---
 
 func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter) (PipelineMoney, CompletedMoney, error) {
@@ -374,6 +462,9 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 	where := f.where(&b, "s")
 	active := "s.overall_state = 'active'"
 	done := "s.overall_state = 'completed' AND s.completed_at >= " + from + " AND s.completed_at < " + to
+	// What is left to collect from customers, and what is left to pay Toyota once the customer has paid.
+	awaiting := active + " AND t4.id IS NULL"
+	toyotaDue := active + " AND t4.id IS NOT NULL AND t5.id IS NULL"
 	var p PipelineMoney
 	var c CompletedMoney
 	// Only sales whose quotation (task 1) is completed carry confirmed amounts. The commission of an active
@@ -389,15 +480,38 @@ func loadPipelineAndCompleted(ctx context.Context, q querier, w window, f Filter
 			`+asMoney("coalesce(avg(f.final_commission) FILTER (WHERE "+done+"), 0)")+`,
 			`+money("f.accessory_amount", done)+`,
 			`+money("f.release_processing_amount", done)+`,
-			`+money("f.final_toyota_amount", done)+`
+			`+money("f.final_toyota_amount", done)+`,
+			`+money("f.final_commission - f.initial_commission", done)+`,
+			count(*) FILTER (WHERE `+done+` AND f.final_commission <> f.initial_commission),
+			count(*) FILTER (WHERE `+awaiting+`),
+			`+money("f.quoted_final_price", awaiting)+`,
+			count(*) FILTER (WHERE `+toyotaDue+`),
+			`+money("f.final_toyota_amount", toyotaDue)+`
 		FROM sale_registers s
 		JOIN sale_financials f ON f.sale_id = s.id
 		JOIN task_instances t1 ON t1.sale_id = s.id AND t1.task_number = 1 AND t1.status = 'completed'
 		LEFT JOIN task_instances t3 ON t3.sale_id = s.id AND t3.task_number = 3 AND t3.status = 'completed'
+		LEFT JOIN task_instances t4 ON t4.sale_id = s.id AND t4.task_number = 4 AND t4.status = 'completed'
+		LEFT JOIN task_instances t5 ON t5.sale_id = s.id AND t5.task_number = 5 AND t5.status = 'completed'
 		WHERE `+where, b.args...).Scan(
 		&p.Sales, &p.QuotedValue, &p.FinalCommission, &p.ProvisionalCommission,
-		&c.Sales, &c.QuotedValue, &c.Commission, &c.AverageCommission, &c.Accessories, &c.ReleaseProcessing, &c.ToyotaAmount)
+		&c.Sales, &c.QuotedValue, &c.Commission, &c.AverageCommission, &c.Accessories, &c.ReleaseProcessing, &c.ToyotaAmount,
+		&c.CommissionVariance, &c.CommissionVariationSales, &p.AwaitingPaymentSales, &p.AwaitingPaymentValue, &p.ToyotaDueSales, &p.ToyotaDueValue)
 	return p, c, err
+}
+
+// loadCancelledMoney is the sales cancelled in the period and the quoted value they carried. Sales cancelled
+// before their quotation have no financials and add nothing to the value.
+func loadCancelledMoney(ctx context.Context, q querier, w window, f Filter) (CancelledMoney, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	var c CancelledMoney
+	err := q.QueryRow(ctx, `SELECT count(*), `+money("f.quoted_final_price", "TRUE")+`
+		FROM sale_registers s
+		LEFT JOIN sale_financials f ON f.sale_id = s.id
+		WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+` AND `+where, b.args...).Scan(&c.Sales, &c.QuotedValue)
+	return c, err
 }
 
 // loadCash reads the payments recorded in task 4 (customer to Grupo Pana, "pana") and task 5 (Grupo Pana to
@@ -415,13 +529,14 @@ func loadCash(ctx context.Context, q querier, w window, f Filter) (CashFlow, err
 			`+money("p.deposited_amount", out+" AND "+inPeriod)+`,
 			`+asMoney(sumRaw("p.deposited_amount", in+" AND "+inPeriod)+" - "+sumRaw("p.deposited_amount", out+" AND "+inPeriod))+`,
 			count(*) FILTER (WHERE `+inPeriod+` AND p.deposited_amount <> p.expected_amount),
+			`+money("abs(p.deposited_amount - p.expected_amount)", inPeriod)+`,
 			`+asMoney(sumRaw("p.deposited_amount", in+" AND "+active)+" - "+sumRaw("p.deposited_amount", out+" AND "+active))+`,
 			`+money("p.deposited_amount", in+" AND "+cancelled)+`
 		FROM sale_payments p
 		JOIN sale_registers s ON s.id = p.sale_id
 		JOIN task_instances t ON t.sale_id = p.sale_id AND t.status = 'completed'
 			AND t.task_number = CASE p.payment_kind WHEN 'pana' THEN 4 ELSE 5 END
-		WHERE `+where, b.args...).Scan(&c.MoneyIn, &c.MoneyOut, &c.Net, &c.PaymentMismatches, &c.HeldInActiveSales, &c.InCancelledSales)
+		WHERE `+where, b.args...).Scan(&c.MoneyIn, &c.MoneyOut, &c.Net, &c.PaymentMismatches, &c.MismatchAmount, &c.HeldInActiveSales, &c.InCancelledSales)
 	return c, err
 }
 
@@ -433,7 +548,8 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	fromDate, toDate := b.date(w.from), b.date(w.to)
 	where := f.where(&b, "s")
 	rows, err := q.Query(ctx, `SELECT i.invoice_kind::text, count(*), `+money("i.invoice_amount", "TRUE")+`,
-			count(*) FILTER (WHERE i.invoice_amount <> i.expected_amount)
+			count(*) FILTER (WHERE i.invoice_amount <> i.expected_amount),
+			`+money("abs(i.invoice_amount - i.expected_amount)", "TRUE")+`
 		FROM sale_invoices i
 		JOIN sale_registers s ON s.id = i.sale_id
 		JOIN task_instances t ON t.sale_id = i.sale_id AND t.task_number = 6 AND t.status = 'completed'
@@ -446,7 +562,7 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	found := map[string]InvoiceTotal{}
 	for rows.Next() {
 		var it InvoiceTotal
-		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches); err != nil {
+		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches, &it.MismatchAmount); err != nil {
 			return nil, err
 		}
 		found[it.Kind] = it
@@ -458,60 +574,81 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	for _, kind := range invoiceKinds {
 		it, ok := found[kind]
 		if !ok {
-			it = InvoiceTotal{Kind: kind, Amount: "0.00"}
+			it = InvoiceTotal{Kind: kind, Amount: "0.00", MismatchAmount: "0.00"}
 		}
 		out = append(out, it)
 	}
 	return out, nil
 }
 
-// loadMoneyMonths gives, for every month of the window, the commission of the sales completed in it and the
-// money received and paid out (by payment date).
-func loadMoneyMonths(ctx context.Context, q querier, w window, f Filter) ([]MoneyMonth, error) {
+// bucketDateSQL is bucketSQL for a column that already is a calendar date (a payment or invoice date).
+func bucketDateSQL(unit, column string) string {
+	switch unit {
+	case UnitDay:
+		return "to_char(" + column + ", 'YYYY-MM-DD')"
+	case UnitWeek:
+		return "to_char(date_trunc('week', " + column + "::timestamp), 'YYYY-MM-DD')"
+	}
+	return "to_char(date_trunc('month', " + column + "::timestamp), 'YYYY-MM-DD')"
+}
+
+// loadMoneyTrend gives, for every bucket of the window, the money received and paid out (by payment date, with
+// the payment task completed) and what Grupo Pana invoiced in its three own kinds (by invoice date, with the
+// billing completed), zeros included.
+func loadMoneyTrend(ctx context.Context, q querier, w window, f Filter, unit string) ([]MoneyPoint, error) {
 	var b builder
-	from, to := b.ts(w.start), b.ts(w.end)
 	fromDate, toDate := b.date(w.from), b.date(w.to)
 	where := f.where(&b, "s")
 	rows, err := q.Query(ctx, `WITH ev AS (
-			SELECT to_char(s.completed_at AT TIME ZONE `+limaSQL+`, 'YYYY-MM') AS ym, 'commission' AS kind, f.final_commission AS amount
-			FROM sale_registers s JOIN sale_financials f ON f.sale_id = s.id
-			WHERE s.overall_state = 'completed' AND s.completed_at >= `+from+` AND s.completed_at < `+to+` AND `+where+`
-			UNION ALL
-			SELECT to_char(p.payment_date, 'YYYY-MM'), CASE p.payment_kind WHEN 'pana' THEN 'in' ELSE 'out' END, p.deposited_amount
+			SELECT `+bucketDateSQL(unit, "p.payment_date")+` AS start,
+				CASE p.payment_kind WHEN 'pana' THEN 'in' ELSE 'out' END AS kind, p.deposited_amount AS amount
 			FROM sale_payments p
 			JOIN sale_registers s ON s.id = p.sale_id
 			JOIN task_instances t ON t.sale_id = p.sale_id AND t.status = 'completed'
 				AND t.task_number = CASE p.payment_kind WHEN 'pana' THEN 4 ELSE 5 END
 			WHERE p.payment_date >= `+fromDate+` AND p.payment_date <= `+toDate+` AND `+where+`
+			UNION ALL
+			SELECT `+bucketDateSQL(unit, "i.invoice_date")+`, i.invoice_kind::text, i.invoice_amount
+			FROM sale_invoices i
+			JOIN sale_registers s ON s.id = i.sale_id
+			JOIN task_instances t ON t.sale_id = i.sale_id AND t.task_number = 6 AND t.status = 'completed'
+			WHERE i.invoice_kind <> 'toyota' AND i.invoice_date >= `+fromDate+` AND i.invoice_date <= `+toDate+` AND `+where+`
 		)
-		SELECT ym, kind, (sum(amount))::numeric(14,2)::text FROM ev GROUP BY 1, 2`, b.args...)
+		SELECT start, kind, (sum(amount))::numeric(14,2)::text FROM ev GROUP BY 1, 2`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	months := w.months()
-	out := make([]MoneyMonth, len(months))
-	at := map[string]*MoneyMonth{}
-	for i, m := range months {
-		out[i] = MoneyMonth{Month: m, Commission: "0.00", MoneyIn: "0.00", MoneyOut: "0.00"}
-		at[m] = &out[i]
+	starts := w.buckets(unit)
+	out := make([]MoneyPoint, len(starts))
+	at := map[string]*MoneyPoint{}
+	for i, start := range starts {
+		out[i] = MoneyPoint{
+			Start: start, MoneyIn: "0.00", MoneyOut: "0.00",
+			InvoicedCommission: "0.00", InvoicedAccessories: "0.00", InvoicedRelease: "0.00",
+		}
+		at[start] = &out[i]
 	}
 	for rows.Next() {
-		var month, kind, amount string
-		if err := rows.Scan(&month, &kind, &amount); err != nil {
+		var start, kind, amount string
+		if err := rows.Scan(&start, &kind, &amount); err != nil {
 			return nil, err
 		}
-		m := at[month]
-		if m == nil {
+		p := at[start]
+		if p == nil {
 			continue
 		}
 		switch kind {
-		case "commission":
-			m.Commission = amount
 		case "in":
-			m.MoneyIn = amount
+			p.MoneyIn = amount
 		case "out":
-			m.MoneyOut = amount
+			p.MoneyOut = amount
+		case "commission":
+			p.InvoicedCommission = amount
+		case "accessories":
+			p.InvoicedAccessories = amount
+		case "release_processing":
+			p.InvoicedRelease = amount
 		}
 	}
 	return out, rows.Err()
@@ -531,6 +668,7 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 			count(*) FILTER (WHERE s.cancelled_at >= `+from+` AND s.cancelled_at < `+to+`),
 			percentile_cont(0.5) WITHIN GROUP (ORDER BY `+epochIn("s.completed_at - s.created_at", "86400.0")+`) FILTER (WHERE `+completed+`),
 			`+money("f.quoted_final_price", "s.overall_state = 'active' AND t1.id IS NOT NULL")+`,
+			`+money("f.quoted_final_price", completed)+`,
 			`+money("f.final_commission", completed)+`
 		FROM sale_registers s
 		JOIN employees a ON a.id = s.assigned_advisor_id
@@ -546,7 +684,7 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 	for rows.Next() {
 		var r AdvisorRow
 		if err := rows.Scan(&r.AdvisorID, &r.Name, &r.IsActive, &r.HasPhoto, &r.ActiveSales, &r.CreatedInPeriod,
-			&r.CompletedInPeriod, &r.CancelledInPeriod, &r.MedianCycleDays, &r.PipelineValue, &r.Commission); err != nil {
+			&r.CompletedInPeriod, &r.CancelledInPeriod, &r.MedianCycleDays, &r.PipelineValue, &r.CompletedValue, &r.Commission); err != nil {
 			return nil, err
 		}
 		r.MedianCycleDays = round1(r.MedianCycleDays)
@@ -556,27 +694,76 @@ func loadAdvisorRows(ctx context.Context, q querier, w window, f Filter) ([]Advi
 	return out, rows.Err()
 }
 
-// loadOverdueByAdvisor counts, per advisor, the tasks in progress that are past their due date today.
-func loadOverdueByAdvisor(ctx context.Context, q querier, f Filter, now time.Time) (map[uuid.UUID]int, error) {
+// advisorHealth is how the active sales of one advisor are doing today. The four parts and OnTime add up to Total.
+type advisorHealth struct{ total, overdue, approaching, stalled int }
+
+// loadHealthByAdvisor classes the active sales of every advisor by the state of their current task, with the
+// same rules as loadMilestoneLoad and loadAttention: overdue (the task in progress is past its due date),
+// approaching (it used 80% of its time and is not late yet) and stalled (the next task could start more than
+// stalledAfter ago and nobody started it). Everything else is on time.
+func loadHealthByAdvisor(ctx context.Context, q querier, f Filter, now time.Time) (map[uuid.UUID]advisorHealth, error) {
 	var b builder
 	nowArg := b.ts(now)
+	stalledBefore := b.ts(now.Add(-stalledAfter))
 	where := f.where(&b, "s")
-	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id, count(*) FROM task_instances t
-		JOIN sale_registers s ON s.id = t.sale_id
-		WHERE t.status = 'in_progress' AND t.due_date < `+nowArg+` AND s.overall_state = 'active' AND `+where+`
+	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id,
+			count(*),
+			count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date IS NOT NULL AND t.due_date < `+nowArg+`),
+			count(*) FILTER (WHERE t.status = 'in_progress' AND t.due_date >= `+nowArg+` AND v.approaching_at <= `+nowArg+`),
+			count(*) FILTER (WHERE t.status = 'pending' AND e.eligible_at < `+stalledBefore+`)
+		FROM sale_registers s
+		JOIN v_sale_current_task c ON c.sale_id = s.id
+		JOIN task_instances t ON t.sale_id = s.id AND t.task_number = c.current_task_number
+		LEFT JOIN v_task_eligibility e ON e.task_instance_id = t.id
+		LEFT JOIN v_task_sla_state v ON v.task_instance_id = t.id
+		WHERE s.overall_state = 'active' AND `+where+`
 		GROUP BY 1`, b.args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[uuid.UUID]int{}
+	out := map[uuid.UUID]advisorHealth{}
 	for rows.Next() {
 		var id uuid.UUID
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
+		var h advisorHealth
+		if err := rows.Scan(&id, &h.total, &h.overdue, &h.approaching, &h.stalled); err != nil {
 			return nil, err
 		}
-		out[id] = n
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
+// advisorTasks is the tasks completed in the period on the sales of one advisor.
+type advisorTasks struct{ completed, onTime, late int }
+
+// loadTasksByAdvisor counts, per advisor, the tasks completed in the period. A task completed in the early or
+// approaching phase was on time and one completed overdue was late; tasks without a recommended duration have
+// neither phase, so they count as completed but never weigh on the on-time rate.
+func loadTasksByAdvisor(ctx context.Context, q querier, w window, f Filter) (map[uuid.UUID]advisorTasks, error) {
+	var b builder
+	from, to := b.ts(w.start), b.ts(w.end)
+	where := f.where(&b, "s")
+	rows, err := q.Query(ctx, `SELECT s.assigned_advisor_id,
+			count(*),
+			count(*) FILTER (WHERE t.completion_phase IN ('early', 'in_approaching')),
+			count(*) FILTER (WHERE t.completion_phase IN ('overdue', 'recurring_overdue'))
+		FROM task_instances t
+		JOIN sale_registers s ON s.id = t.sale_id
+		WHERE t.status = 'completed' AND t.completed_at >= `+from+` AND t.completed_at < `+to+` AND `+where+`
+		GROUP BY 1`, b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]advisorTasks{}
+	for rows.Next() {
+		var id uuid.UUID
+		var t advisorTasks
+		if err := rows.Scan(&id, &t.completed, &t.onTime, &t.late); err != nil {
+			return nil, err
+		}
+		out[id] = t
 	}
 	return out, rows.Err()
 }
@@ -601,7 +788,7 @@ func loadNotificationStats(ctx context.Context, q querier, w window) (Notificati
 	var b builder
 	from, to := b.ts(w.start), b.ts(w.end)
 	inPeriod := "created_at >= " + from + " AND created_at < " + to
-	var n NotificationStats
+	n := NotificationStats{FailedByType: []FailedType{}}
 	err := q.QueryRow(ctx, `SELECT
 			count(*) FILTER (WHERE status = 'pending'),
 			min(created_at) FILTER (WHERE status = 'pending'),
@@ -609,7 +796,28 @@ func loadNotificationStats(ctx context.Context, q querier, w window) (Notificati
 			count(*) FILTER (WHERE status = 'failed' AND `+inPeriod+`),
 			count(*) FILTER (WHERE status = 'skipped' AND `+inPeriod+`)
 		FROM notification_logs`, b.args...).Scan(&n.PendingNow, &n.OldestPendingAt, &n.Sent, &n.Failed, &n.Skipped)
-	return n, err
+	if err != nil || n.Failed == 0 {
+		return n, err
+	}
+
+	// The failed ones, by kind of email, so an admin can tell which flow is breaking.
+	var b2 builder
+	from, to = b2.ts(w.start), b2.ts(w.end)
+	rows, err := q.Query(ctx, `SELECT notification_type::text, count(*) FROM notification_logs
+		WHERE status = 'failed' AND created_at >= `+from+` AND created_at < `+to+`
+		GROUP BY 1 ORDER BY 2 DESC, 1`, b2.args...)
+	if err != nil {
+		return n, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t FailedType
+		if err := rows.Scan(&t.Type, &t.Count); err != nil {
+			return n, err
+		}
+		n.FailedByType = append(n.FailedByType, t)
+	}
+	return n, rows.Err()
 }
 
 func loadSecurityStats(ctx context.Context, q querier, w window) (SecurityStats, error) {

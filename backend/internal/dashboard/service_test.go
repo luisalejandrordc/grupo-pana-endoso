@@ -173,6 +173,19 @@ func TestSummaryCountsTheAdvisorsOwnSales(t *testing.T) {
 	if len(got.Milestones) != 6 || got.Milestones[0].ActiveSales != 1 {
 		t.Fatalf("milestones = %+v", got.Milestones)
 	}
+	// The sale waiting for its first task is counted as not started, and the parts always add up.
+	if m := got.Milestones[0]; m.Stalled != 1 || m.OnTime != 0 || m.Overdue != 0 || m.Approaching != 0 {
+		t.Fatalf("milestone 1 = %+v", m)
+	}
+	for _, m := range got.Milestones {
+		if m.OnTime+m.Approaching+m.Overdue+m.Stalled != m.ActiveSales {
+			t.Fatalf("milestone %d does not add up: %+v", m.Number, m)
+		}
+	}
+	// 90 days are drawn by week, and nothing happened in the 90 days before.
+	if got.TrendUnit != dashboard.UnitWeek || got.Previous.CreatedInPeriod != 0 || got.Previous.ClosingRate != nil {
+		t.Fatalf("unit = %q, previous = %+v", got.TrendUnit, got.Previous)
+	}
 	var created int
 	for _, p := range got.Trend {
 		created += p.Created
@@ -235,18 +248,39 @@ func TestFinanceCountsOnlyConfirmedAmounts(t *testing.T) {
 	if len(got.Invoices) != 4 || got.Invoices[0].Kind != "toyota" || got.Invoices[1].Amount != "1500.00" || got.Invoices[1].Mismatches != 0 {
 		t.Fatalf("invoices = %+v", got.Invoices)
 	}
-	var commission string
-	for _, m := range got.Monthly {
-		if m.Commission != "0.00" {
-			commission = m.Commission
+	// Nothing is left to collect or to pay Toyota (no active sale has a quotation), and every payment and
+	// invoice matched what was expected.
+	if p := got.Pipeline; p.AwaitingPaymentSales != 0 || p.AwaitingPaymentValue != "0.00" || p.ToyotaDueSales != 0 || p.ToyotaDueValue != "0.00" {
+		t.Fatalf("pipeline = %+v", p)
+	}
+	if got.Cash.MismatchAmount != "0.00" || got.Invoices[1].MismatchAmount != "0.00" || c.CommissionVariance == "" {
+		t.Fatalf("cash = %+v, invoices = %+v, completed = %+v", got.Cash, got.Invoices, c)
+	}
+	// The cancelled sale is counted; it was cancelled before its quotation, so it carries no value.
+	if got.Cancelled.Sales != 1 || got.Cancelled.QuotedValue == "" {
+		t.Fatalf("cancelled = %+v", got.Cancelled)
+	}
+	// The period before this one has nothing, and the invoices keep their four kinds.
+	if got.Previous.Completed.Sales != 0 || got.Previous.Cancelled.Sales != 0 || got.Previous.Cash.MoneyIn != "0.00" ||
+		len(got.Previous.Invoices) != 4 || got.Previous.Period.To >= got.Period.From {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
+	// The money is told by week (the default period is 90 days) and every point carries all its amounts.
+	if got.TrendUnit != dashboard.UnitWeek || len(got.Trend) == 0 {
+		t.Fatalf("trend = %s %+v", got.TrendUnit, got.Trend)
+	}
+	for _, p := range got.Trend {
+		if len(p.Start) != 10 || p.MoneyIn == "" || p.MoneyOut == "" || p.InvoicedCommission == "" ||
+			p.InvoicedAccessories == "" || p.InvoicedRelease == "" {
+			t.Fatalf("trend point = %+v", p)
 		}
 	}
-	if commission != "1500.00" {
-		t.Fatalf("monthly = %+v", got.Monthly)
+	if c.CommissionVariationSales < 0 || c.CommissionVariationSales > c.Sales {
+		t.Fatalf("sales with a commission variation = %d of %d", c.CommissionVariationSales, c.Sales)
 	}
 }
 
-func TestProcessReportsTasksCycleTimeAndCancellations(t *testing.T) {
+func TestProcessReportsPaceComplianceAndWhereTasksWait(t *testing.T) {
 	f := newFx(t)
 	f.scenario()
 	got, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
@@ -256,15 +290,54 @@ func TestProcessReportsTasksCycleTimeAndCancellations(t *testing.T) {
 	if len(got.Tasks) != 13 {
 		t.Fatalf("tasks = %d, want 13", len(got.Tasks))
 	}
-	if got.Tasks[0].CompletedInPeriod != 1 || got.Tasks[0].ActiveSales != 1 || got.Tasks[12].CompletedInPeriod != 1 {
-		t.Fatalf("task 1 = %+v, task 13 = %+v", got.Tasks[0], got.Tasks[12])
+	k := got.Kpis
+	// The delivered sale completed its 13 tasks; the cancelled one never started any and the third has none done.
+	if k.TasksCompleted != 13 || k.CycleSampleSize != 1 || k.CycleMedianDays == nil || k.Reprocesses != 0 {
+		t.Fatalf("kpis = %+v", k)
 	}
-	if got.CycleTime.SampleSize != 1 || got.CycleTime.MedianDays == nil {
-		t.Fatalf("cycle time = %+v", got.CycleTime)
+	// Everything was done at once, long before any deadline, so every task with one was completed early.
+	if k.LateTasks != 0 || k.OnTimeTasks == 0 || k.OnTimeRate == nil || *k.OnTimeRate != 100 {
+		t.Fatalf("compliance = %+v", k)
 	}
-	if got.Cancellations.Total != 1 || got.Cancellations.ByCategory[0].Category != "customer_withdrew" ||
-		len(got.Cancellations.ByTask) != 1 || got.Cancellations.ByTask[0].Number != 1 {
-		t.Fatalf("cancellations = %+v", got.Cancellations)
+	var early, approaching, late int
+	for _, task := range got.Tasks {
+		if task.CompletedInPeriod != 1 {
+			t.Errorf("task %d completed %d times, want 1", task.Number, task.CompletedInPeriod)
+		}
+		if task.RecommendedHours == nil && task.Early+task.Approaching+task.Late != 0 {
+			t.Errorf("task %d has no deadline and cannot be early or late: %+v", task.Number, task)
+		}
+		early, approaching, late = early+task.Early, approaching+task.Approaching, late+task.Late
+	}
+	if early+approaching != k.OnTimeTasks || late != k.LateTasks {
+		t.Fatalf("the tasks (%d on time, %d late) must add up to the totals (%+v)", early+approaching, late, k)
+	}
+	// The sale waiting for its first task is the only active one, and nobody started it in three days.
+	if a := got.Tasks[0].Active; a.Total != 1 || a.Stalled != 1 || a.OnTime != 0 || a.Overdue != 0 || a.Approaching != 0 {
+		t.Fatalf("task 1 active = %+v", a)
+	}
+	if got.Previous.TasksCompleted != 0 || got.Previous.OnTimeRate != nil || got.Previous.CycleMedianDays != nil {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
+}
+
+func TestAReopenedTaskIsARework(t *testing.T) {
+	f := newFx(t)
+	sale := f.newSale(f.advisor)
+	f.advance(sale.ID, f.advisor, 3)
+	before, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
+	if err != nil || before.Kpis.Reprocesses != 0 {
+		t.Fatalf("before: %+v, %v", before, err)
+	}
+	if _, err := f.tasks.Reopen(f.Ctx, f.manager.Actor(), sale.ID, 3, "El cliente pidió corregir un monto."); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.dash.Process(f.Ctx, f.advisor.Actor(), dashboard.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kpis.Reprocesses != 1 {
+		t.Fatalf("reprocesses = %d, want 1", got.Kpis.Reprocesses)
 	}
 }
 
@@ -284,6 +357,28 @@ func TestMarketGroupsTheSalesCreatedInThePeriod(t *testing.T) {
 	}
 	if got.Temperatures[1].Total != 0 || got.Temperatures[1].ClosingRate != nil {
 		t.Fatalf("an unused temperature should be empty: %+v", got.Temperatures[1])
+	}
+	// The three sales are of one model and one version, and of at least one customer; the lists are never null.
+	if got.Distinct.Models != 1 || got.Distinct.Versions != 1 || got.Distinct.Colors < 1 ||
+		got.Distinct.Customers < 1 || got.Distinct.Customers > 3 {
+		t.Fatalf("distinct = %+v", got.Distinct)
+	}
+	// Nothing was created in the period before this one.
+	if got.Previous.Distinct != (dashboard.MarketDistinct{}) || got.Previous.Period.To >= got.Period.From {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
+	for _, c := range got.Cancellations.ByCategory {
+		if c.Amount == "" {
+			t.Fatalf("a cancellation reason without its amount: %+v", c)
+		}
+	}
+	for _, c := range got.Cancellations.ByTask {
+		if c.Amount == "" {
+			t.Fatalf("a cancellation task without its amount: %+v", c)
+		}
+	}
+	if got.Categories == nil || got.Cancellations.ByCategory == nil || got.Cancellations.ByTask == nil {
+		t.Fatalf("categories = %+v, cancellations = %+v", got.Categories, got.Cancellations)
 	}
 }
 
@@ -306,12 +401,32 @@ func TestAdvisorsAndSystemTabsAreClosedToTheWrongRoles(t *testing.T) {
 		row.CancelledInPeriod != 1 || row.Commission != "1500.00" || row.PipelineValue != "0.00" {
 		t.Fatalf("advisor row = %+v", row)
 	}
+	// The one sale still in play has not been started, so it is the only one "not started" today, and the four
+	// parts add up to the active sales.
+	if row.ActiveStalled != 1 || row.ActiveOnTime != 0 || row.ActiveApproaching != 0 || row.ActiveOverdue != 0 ||
+		row.ActiveOnTime+row.ActiveApproaching+row.ActiveOverdue+row.ActiveStalled != row.ActiveSales {
+		t.Fatalf("active sales by state = %+v", row)
+	}
+	// The delivered sale: its 13 tasks were completed in time, and its quoted price (30000 + 2500 + 1200.50 + 800)
+	// is the value completed.
+	if row.TasksCompleted != 13 || row.TasksCompletedLate != 0 || row.TasksOnTimeRate == nil || *row.TasksOnTimeRate != 100 ||
+		row.CompletedValue != "34500.50" {
+		t.Fatalf("tasks and completed value = %+v", row)
+	}
 	sys, err := f.dash.System(ctx, f.admin.Actor(), dashboard.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sys.Staff.Admins < 1 || sys.Staff.Managers < 1 || sys.Staff.Advisors < 2 {
 		t.Fatalf("staff = %+v", sys.Staff)
+	}
+	// The failed emails by type always add up to the failed total, and the list is never null.
+	failed := 0
+	for _, ft := range sys.Notifications.FailedByType {
+		failed += ft.Count
+	}
+	if sys.Notifications.FailedByType == nil || failed != sys.Notifications.Failed {
+		t.Fatalf("failed by type = %+v, failed = %d", sys.Notifications.FailedByType, sys.Notifications.Failed)
 	}
 }
 

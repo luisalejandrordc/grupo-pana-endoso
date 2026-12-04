@@ -2685,9 +2685,23 @@ export interface components {
       /** Format: date-time */
       generatedAt: string;
       kpis: components["schemas"]["DashboardSummaryKpis"];
+      previous: components["schemas"]["DashboardComparison"];
+      /**
+       * @description Time unit of each trend point, chosen from the length of the period (up to 14 days by day, up to 120 days by week, beyond that by month).
+       * @enum {string}
+       */
+      trendUnit: "day" | "week" | "month";
       trend: components["schemas"]["DashboardTrendPoint"][];
       milestones: components["schemas"]["DashboardMilestoneLoad"][];
       attention: components["schemas"]["DashboardAttentionList"];
+    };
+    /** @description The period figures of the period of the same length that ends the day before this one starts, to compare the current figures with. */
+    DashboardComparison: {
+      period: components["schemas"]["DashboardPeriod"];
+      createdInPeriod: number;
+      completedInPeriod: number;
+      cancelledInPeriod: number;
+      closingRate: number | null;
     };
     DashboardSummaryKpis: {
       /** @description Snapshot of today. */
@@ -2706,18 +2720,27 @@ export interface components {
     };
     DashboardTrendPoint: {
       /**
-       * @description YYYY-MM in Lima time.
-       * @example 2026-11
+       * Format: date
+       * @description First day of the bucket in Lima time: the day itself, the Monday of the week or the first of the month.
        */
-      month: string;
+      start: string;
       created: number;
       completed: number;
       cancelled: number;
     };
+    /** @description The active sales in a milestone today, split by how they are doing. The four parts add up to activeSales. */
     DashboardMilestoneLoad: {
       number: number;
       name: string;
       activeSales: number;
+      /** @description No delay of any kind. */
+      onTime: number;
+      /** @description The task in progress used 80% of its time and is not yet late. */
+      approaching: number;
+      /** @description The task in progress is past its due date. */
+      overdue: number;
+      /** @description The next task could start more than 48 hours ago and nobody started it. */
+      stalled: number;
     };
     DashboardAttentionList: {
       total: number;
@@ -2746,48 +2769,62 @@ export interface components {
       period: components["schemas"]["DashboardPeriod"];
       /** Format: date-time */
       generatedAt: string;
-      cycleTime: components["schemas"]["DashboardCycleTime"];
-      reopenedTasks: number;
+      kpis: components["schemas"]["DashboardProcessKpis"];
+      previous: components["schemas"]["DashboardProcessPrevious"];
       tasks: components["schemas"]["DashboardTaskStats"][];
-      cancellations: components["schemas"]["DashboardCancellations"];
     };
-    DashboardCycleTime: {
+    DashboardProcessKpis: {
+      /** @description Every task completed in the period, with or without a deadline. */
+      tasksCompleted: number;
       /** @description Sales completed in the period. */
-      sampleSize: number;
-      medianDays: number | null;
-      p90Days: number | null;
+      cycleSampleSize: number;
+      /** @description Median days from creating a sale to completing it. */
+      cycleMedianDays: number | null;
+      /** @description Completed tasks with a deadline that were completed before it (early or past 80% of the time). */
+      onTimeTasks: number;
+      /** @description Completed tasks with a deadline that were completed after it. */
+      lateTasks: number;
+      /** @description Percentage of the tasks with a deadline completed on time. */
+      onTimeRate: number | null;
+      /** @description Tasks reopened or corrected after being completed, each counted once. */
+      reprocesses: number;
+    };
+    /** @description The same figures for the period of the same length that ends the day before this one starts. */
+    DashboardProcessPrevious: {
+      period: components["schemas"]["DashboardPeriod"];
+      tasksCompleted: number;
+      cycleMedianDays: number | null;
+      onTimeRate: number | null;
+      reprocesses: number;
+    };
+    /** @description Snapshot of today. The active sales whose current task this is, split by how they are doing. The four parts add up to total. */
+    DashboardActiveLoad: {
+      total: number;
+      onTime: number;
+      approaching: number;
+      overdue: number;
+      stalled: number;
     };
     DashboardTaskStats: {
       number: number;
       name: string;
       milestone: number;
-      /** @description Null when the task has no SLA. */
+      /** @description Null when the task has no deadline. */
       recommendedHours: number | null;
-      /** @description Snapshot: active sales whose current task this is. */
-      activeSales: number;
+      active: components["schemas"]["DashboardActiveLoad"];
       completedInPeriod: number;
       /** @description From started to completed. */
       medianWorkHours: number | null;
       /** @description From eligible to started. */
       medianWaitHours: number | null;
-      /** @description Completed in the early or approaching phase. */
-      onTime: number;
-      /** @description Completed overdue. */
+      /** @description Completed before 80% of the time. */
+      early: number;
+      /** @description Completed after 80% of the time but before the deadline. */
+      approaching: number;
+      /** @description Completed after the deadline. */
       late: number;
-      /** @description Percentage; null for tasks without an SLA or without completions. */
+      /** @description Percentage completed on time (early plus approaching); null for tasks without a deadline or without completions. */
       onTimeRate: number | null;
-    };
-    DashboardCancellations: {
-      total: number;
-      byCategory: {
-        category: components["schemas"]["CancellationCategory"];
-        count: number;
-      }[];
-      byTask: {
-        number: number;
-        name: string;
-        count: number;
-      }[];
     };
     DashboardMarket: {
       period: components["schemas"]["DashboardPeriod"];
@@ -2796,9 +2833,38 @@ export interface components {
       models: components["schemas"]["DashboardMixItem"][];
       versions: components["schemas"]["DashboardMixItem"][];
       colors: components["schemas"]["DashboardMixItem"][];
+      /** @description The key is a VehicleCategory. A sale counts once per category of its model. */
+      categories: components["schemas"]["DashboardMixItem"][];
       /** @description The key is a CustomerType. */
       customerTypes: components["schemas"]["DashboardMixItem"][];
       temperatures: components["schemas"]["DashboardTemperatureStats"][];
+      distinct: components["schemas"]["DashboardMarketDistinct"];
+      previous: {
+        period: components["schemas"]["DashboardPeriod"];
+        distinct: components["schemas"]["DashboardMarketDistinct"];
+      };
+      cancellations: components["schemas"]["DashboardCancellations"];
+    };
+    /** @description Different models, versions, colors and customers among the sales created in the period. */
+    DashboardMarketDistinct: {
+      models: number;
+      versions: number;
+      colors: number;
+      customers: number;
+    };
+    DashboardCancellations: {
+      total: number;
+      byCategory: {
+        category: components["schemas"]["CancellationCategory"];
+        count: number;
+        amount: components["schemas"]["Money"];
+      }[];
+      byTask: {
+        number: number;
+        name: string;
+        count: number;
+        amount: components["schemas"]["Money"];
+      }[];
     };
     DashboardMixItem: {
       key: string;
@@ -2825,7 +2891,27 @@ export interface components {
       completed: components["schemas"]["DashboardCompletedMoney"];
       cash: components["schemas"]["DashboardCashFlow"];
       invoices: components["schemas"]["DashboardInvoiceTotal"][];
-      monthly: components["schemas"]["DashboardMoneyMonth"][];
+      /**
+       * @description Time unit of each trend point, chosen from the length of the period like the summary's evolution.
+       * @enum {string}
+       */
+      trendUnit: "day" | "week" | "month";
+      trend: components["schemas"]["DashboardMoneyPoint"][];
+      cancelled: components["schemas"]["DashboardCancelledMoney"];
+      previous: components["schemas"]["DashboardFinancePrevious"];
+    };
+    /** @description The sales cancelled in the period and the quoted value they carried. Sales cancelled before their quotation carry none. */
+    DashboardCancelledMoney: {
+      sales: number;
+      quotedValue: components["schemas"]["Money"];
+    };
+    /** @description The period figures for the period of the same length that ends the day before this one starts. In cash only the fields that follow the period mean something. */
+    DashboardFinancePrevious: {
+      period: components["schemas"]["DashboardPeriod"];
+      completed: components["schemas"]["DashboardCompletedMoney"];
+      cancelled: components["schemas"]["DashboardCancelledMoney"];
+      cash: components["schemas"]["DashboardCashFlow"];
+      invoices: components["schemas"]["DashboardInvoiceTotal"][];
     };
     /** @description Snapshot of the active sales whose quotation (task 1) is completed. */
     DashboardPipelineMoney: {
@@ -2833,6 +2919,10 @@ export interface components {
       quotedValue: components["schemas"]["Money"];
       finalCommission: components["schemas"]["Money"];
       provisionalCommission: components["schemas"]["Money"];
+      awaitingPaymentSales: number;
+      awaitingPaymentValue: components["schemas"]["Money"];
+      toyotaDueSales: number;
+      toyotaDueValue: components["schemas"]["Money"];
     };
     /** @description The sales completed in the period. */
     DashboardCompletedMoney: {
@@ -2843,6 +2933,9 @@ export interface components {
       accessories: components["schemas"]["Money"];
       releaseProcessing: components["schemas"]["Money"];
       toyotaAmount: components["schemas"]["Money"];
+      /** @example -120.00 */
+      commissionVariance: string;
+      commissionVariationSales: number;
     };
     DashboardCashFlow: {
       moneyIn: components["schemas"]["Money"];
@@ -2854,6 +2947,7 @@ export interface components {
       net: string;
       /** @description Payments in the period whose amount differs from the expected one. */
       paymentMismatches: number;
+      mismatchAmount: components["schemas"]["Money"];
       /**
        * @description Snapshot: received from customers minus paid to Toyota, on active sales.
        * @example 3500.50
@@ -2867,13 +2961,20 @@ export interface components {
       count: number;
       amount: components["schemas"]["Money"];
       mismatches: number;
+      mismatchAmount: components["schemas"]["Money"];
     };
-    DashboardMoneyMonth: {
-      /** @example 2026-11 */
-      month: string;
-      commission: components["schemas"]["Money"];
+    /** @description One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana. */
+    DashboardMoneyPoint: {
+      /**
+       * @description The day, the Monday of the week or the first of the month (YYYY-MM-DD).
+       * @example 2026-11-16
+       */
+      start: string;
       moneyIn: components["schemas"]["Money"];
       moneyOut: components["schemas"]["Money"];
+      invoicedCommission: components["schemas"]["Money"];
+      invoicedAccessories: components["schemas"]["Money"];
+      invoicedRelease: components["schemas"]["Money"];
     };
     DashboardAdvisors: {
       period: components["schemas"]["DashboardPeriod"];
@@ -2888,13 +2989,21 @@ export interface components {
       isActive: boolean;
       hasPhoto: boolean;
       activeSales: number;
+      activeOnTime: number;
+      activeApproaching: number;
+      activeOverdue: number;
+      activeStalled: number;
       createdInPeriod: number;
       completedInPeriod: number;
       cancelledInPeriod: number;
       closingRate: number | null;
       medianCycleDays: number | null;
       overdueTasks: number;
+      tasksCompleted: number;
+      tasksCompletedLate: number;
+      tasksOnTimeRate: number | null;
       pipelineValue: components["schemas"]["Money"];
+      completedValue: components["schemas"]["Money"];
       commission: components["schemas"]["Money"];
     };
     DashboardSystem: {
@@ -2915,6 +3024,10 @@ export interface components {
         sent: number;
         failed: number;
         skipped: number;
+        failedByType: {
+          type: string;
+          count: number;
+        }[];
       };
       security: {
         successfulLogins: number;

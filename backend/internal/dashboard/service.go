@@ -98,16 +98,19 @@ func (s *Service) Summary(ctx context.Context, actor auth.Actor, f Filter) (*Sum
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
+	unit := w.unit()
 	var (
-		counts    saleCounts
-		trend     []TrendPoint
-		load      []MilestoneLoad
-		attention []AttentionItem
+		counts, before saleCounts
+		trend          []TrendPoint
+		load           []MilestoneLoad
+		attention      []AttentionItem
 	)
 	err = run(
 		func() (err error) { counts, err = loadSaleCounts(ctx, s.db, w, f); return },
-		func() (err error) { trend, err = loadTrend(ctx, s.db, w, f); return },
-		func() (err error) { load, err = loadMilestoneLoad(ctx, s.db, f); return },
+		func() (err error) { before, err = loadSaleCounts(ctx, s.db, prev, f); return },
+		func() (err error) { trend, err = loadTrend(ctx, s.db, w, f, unit); return },
+		func() (err error) { load, err = loadMilestoneLoad(ctx, s.db, f, now); return },
 		func() (err error) { attention, err = loadAttention(ctx, s.db, f, now); return },
 	)
 	if err != nil {
@@ -137,7 +140,17 @@ func (s *Service) Summary(ctx context.Context, actor auth.Actor, f Filter) (*Sum
 	if list.Items == nil {
 		list.Items = []AttentionItem{}
 	}
-	return &Summary{Period: w.period(), GeneratedAt: now, Kpis: kpis, Trend: trend, Milestones: load, Attention: list}, nil
+	previous := Comparison{
+		Period:            prev.period(),
+		CreatedInPeriod:   before.created,
+		CompletedInPeriod: before.completed,
+		CancelledInPeriod: before.cancelled,
+		ClosingRate:       rate(before.completed, before.cancelled),
+	}
+	return &Summary{
+		Period: w.period(), GeneratedAt: now, Kpis: kpis, Previous: previous,
+		TrendUnit: unit, Trend: trend, Milestones: load, Attention: list,
+	}, nil
 }
 
 // Process is the tab about how the work flows.
@@ -146,17 +159,46 @@ func (s *Service) Process(ctx context.Context, actor auth.Actor, f Filter) (*Pro
 	if err != nil {
 		return nil, err
 	}
-	out := &Process{Period: w.period(), GeneratedAt: now}
+	prev := w.previous()
+	var (
+		cycleN                       int
+		cycle, prevCycle             *float64
+		totals, prevTotals           completionTotals
+		reprocesses, prevReprocesses int
+		tasksStats                   []TaskStats
+	)
 	err = run(
-		func() (err error) { out.CycleTime, err = loadCycleTime(ctx, s.db, w, f); return },
-		func() (err error) { out.ReopenedTasks, err = loadReopenedTasks(ctx, s.db, w, f); return },
-		func() (err error) { out.Tasks, err = loadTaskStats(ctx, s.db, w, f); return },
-		func() (err error) { out.Cancellations, err = loadCancellations(ctx, s.db, w, f); return },
+		func() (err error) { tasksStats, err = loadTaskStats(ctx, s.db, w, f, now); return },
+		func() (err error) { totals, err = loadCompletionTotals(ctx, s.db, w, f); return },
+		func() (err error) { cycleN, cycle, err = loadCycleTime(ctx, s.db, w, f); return },
+		func() (err error) { reprocesses, err = loadReprocesses(ctx, s.db, w, f); return },
+		func() (err error) { prevTotals, err = loadCompletionTotals(ctx, s.db, prev, f); return },
+		func() (err error) { _, prevCycle, err = loadCycleTime(ctx, s.db, prev, f); return },
+		func() (err error) { prevReprocesses, err = loadReprocesses(ctx, s.db, prev, f); return },
 	)
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	return &Process{
+		Period: w.period(), GeneratedAt: now,
+		Kpis: ProcessKpis{
+			TasksCompleted:  totals.completed,
+			CycleSampleSize: cycleN,
+			CycleMedianDays: cycle,
+			OnTimeTasks:     totals.onTime,
+			LateTasks:       totals.late,
+			OnTimeRate:      rate(totals.onTime, totals.late),
+			Reprocesses:     reprocesses,
+		},
+		Previous: ProcessPrevious{
+			Period:          prev.period(),
+			TasksCompleted:  prevTotals.completed,
+			CycleMedianDays: prevCycle,
+			OnTimeRate:      rate(prevTotals.onTime, prevTotals.late),
+			Reprocesses:     prevReprocesses,
+		},
+		Tasks: tasksStats,
+	}, nil
 }
 
 // temperatureOrder is how the three temperatures are always listed.
@@ -168,14 +210,20 @@ func (s *Service) Market(ctx context.Context, actor auth.Actor, f Filter) (*Mark
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
 	out := &Market{Period: w.period(), GeneratedAt: now}
+	out.Previous.Period = prev.period()
 	var temps []MixItem
 	err = run(
 		func() (err error) { out.Models, err = loadMix(ctx, s.db, w, f, groupModels); return },
 		func() (err error) { out.Versions, err = loadMix(ctx, s.db, w, f, groupVersions); return },
 		func() (err error) { out.Colors, err = loadMix(ctx, s.db, w, f, groupColors); return },
+		func() (err error) { out.Categories, err = loadMix(ctx, s.db, w, f, groupCategories); return },
 		func() (err error) { out.CustomerTypes, err = loadMix(ctx, s.db, w, f, groupCustomerTypes); return },
 		func() (err error) { temps, err = loadMix(ctx, s.db, w, f, groupTemperatures); return },
+		func() (err error) { out.Distinct, err = loadDistinct(ctx, s.db, w, f); return },
+		func() (err error) { out.Previous.Distinct, err = loadDistinct(ctx, s.db, prev, f); return },
+		func() (err error) { out.Cancellations, err = loadCancellations(ctx, s.db, w, f); return },
 	)
 	if err != nil {
 		return nil, err
@@ -201,7 +249,10 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 	if err != nil {
 		return nil, err
 	}
+	prev := w.previous()
 	out := &Finance{Period: w.period(), GeneratedAt: now}
+	out.Previous.Period = prev.period()
+	out.TrendUnit = w.unit()
 	err = run(
 		func() (err error) {
 			out.Pipeline, out.Completed, err = loadPipelineAndCompleted(ctx, s.db, w, f)
@@ -209,7 +260,16 @@ func (s *Service) Finance(ctx context.Context, actor auth.Actor, f Filter) (*Fin
 		},
 		func() (err error) { out.Cash, err = loadCash(ctx, s.db, w, f); return },
 		func() (err error) { out.Invoices, err = loadInvoices(ctx, s.db, w, f); return },
-		func() (err error) { out.Monthly, err = loadMoneyMonths(ctx, s.db, w, f); return },
+		func() (err error) { out.Trend, err = loadMoneyTrend(ctx, s.db, w, f, out.TrendUnit); return },
+		func() (err error) { out.Cancelled, err = loadCancelledMoney(ctx, s.db, w, f); return },
+		// The previous period, for the comparison of the flows: only its period figures are used.
+		func() (err error) {
+			_, out.Previous.Completed, err = loadPipelineAndCompleted(ctx, s.db, prev, f)
+			return
+		},
+		func() (err error) { out.Previous.Cancelled, err = loadCancelledMoney(ctx, s.db, prev, f); return },
+		func() (err error) { out.Previous.Cash, err = loadCash(ctx, s.db, prev, f); return },
+		func() (err error) { out.Previous.Invoices, err = loadInvoices(ctx, s.db, prev, f); return },
 	)
 	if err != nil {
 		return nil, err
@@ -227,21 +287,28 @@ func (s *Service) Advisors(ctx context.Context, actor auth.Actor, f Filter) (*Ad
 		return nil, err
 	}
 	var (
-		rows    []AdvisorRow
-		overdue map[uuid.UUID]int
+		rows   []AdvisorRow
+		health map[uuid.UUID]advisorHealth
+		tasks  map[uuid.UUID]advisorTasks
 	)
 	err = run(
 		func() (err error) { rows, err = loadAdvisorRows(ctx, s.db, w, f); return },
-		func() (err error) { overdue, err = loadOverdueByAdvisor(ctx, s.db, f, now); return },
+		func() (err error) { health, err = loadHealthByAdvisor(ctx, s.db, f, now); return },
+		func() (err error) { tasks, err = loadTasksByAdvisor(ctx, s.db, w, f); return },
 	)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]AdvisorRow, 0, len(rows))
 	for _, r := range rows {
-		r.OverdueTasks = overdue[r.AdvisorID]
+		h, t := health[r.AdvisorID], tasks[r.AdvisorID]
+		r.OverdueTasks = h.overdue
+		r.ActiveOverdue, r.ActiveApproaching, r.ActiveStalled = h.overdue, h.approaching, h.stalled
+		r.ActiveOnTime = max(0, h.total-h.overdue-h.approaching-h.stalled)
+		r.TasksCompleted, r.TasksCompletedLate = t.completed, t.late
+		r.TasksOnTimeRate = rate(t.onTime, t.late)
 		// An advisor with no sale in play and nothing in the period would only add an empty row.
-		if r.ActiveSales == 0 && r.CreatedInPeriod == 0 && r.CompletedInPeriod == 0 && r.CancelledInPeriod == 0 {
+		if r.ActiveSales == 0 && r.CreatedInPeriod == 0 && r.CompletedInPeriod == 0 && r.CancelledInPeriod == 0 && r.TasksCompleted == 0 {
 			continue
 		}
 		items = append(items, r)

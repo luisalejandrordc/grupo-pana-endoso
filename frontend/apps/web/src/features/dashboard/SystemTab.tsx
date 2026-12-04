@@ -1,5 +1,7 @@
 import { formatDateTime } from "@endosoflow/ui";
 import { ChartCard, Freshness, KpiCard, KpiGrid, TabBody } from "./components";
+import { RowChart, color } from "./charts";
+import { emailTypeLabel } from "./labels";
 import { useSystem } from "./queries";
 import type { DashboardParams } from "./api";
 
@@ -9,6 +11,10 @@ export function SystemTab({ params }: { params: DashboardParams }) {
     <TabBody query={query}>
       {(data) => {
         const { staff, notifications: n, security: s } = data;
+        const failedChart = n.failedByType.map((f) => ({
+          label: emailTypeLabel(f.type),
+          count: f.count,
+        }));
         return (
           <>
             <h2 className="dash-section">Colaboradores</h2>
@@ -65,28 +71,43 @@ export function SystemTab({ params }: { params: DashboardParams }) {
               />
             </KpiGrid>
 
-            <ChartCard
-              title="Ingresos de colaboradores"
-              subtitle="Eventos de acceso en el periodo"
-            >
-              <KpiGrid>
-                <KpiCard
-                  label="Ingresos correctos"
-                  value={s.successfulLogins}
-                  tone="done"
+            {/* With nothing failed there is nothing to chart: the "Fallidos" card above already says 0. */}
+            {failedChart.length > 0 && (
+              <ChartCard
+                title="Correos fallidos por tipo"
+                subtitle="Puestos en cola en el periodo"
+              >
+                <RowChart
+                  data={failedChart}
+                  labelWidth={200}
+                  summary={`Correos fallidos por tipo: ${failedChart
+                    .map((f) => `${f.label}, ${f.count}`)
+                    .join("; ")}`}
+                  series={[
+                    { key: "count", label: "Fallidos", color: color.overdue },
+                  ]}
                 />
-                <KpiCard
-                  label="Ingresos fallidos"
-                  value={s.failedLogins}
-                  tone={s.failedLogins > 0 ? "warn" : "neutral"}
-                  hint={`${s.lockedAttempts} contra cuentas bloqueadas`}
-                />
-                <KpiCard
-                  label="Contraseñas restablecidas"
-                  value={s.passwordResets}
-                />
-              </KpiGrid>
-            </ChartCard>
+              </ChartCard>
+            )}
+
+            <h2 className="dash-section">Ingresos de colaboradores</h2>
+            <KpiGrid>
+              <KpiCard
+                label="Ingresos correctos"
+                value={s.successfulLogins}
+                tone="done"
+              />
+              <KpiCard
+                label="Ingresos fallidos"
+                value={s.failedLogins}
+                tone={s.failedLogins > 0 ? "warn" : "neutral"}
+                hint={`${s.lockedAttempts} contra cuentas bloqueadas`}
+              />
+              <KpiCard
+                label="Contraseñas restablecidas"
+                value={s.passwordResets}
+              />
+            </KpiGrid>
             <Freshness at={data.generatedAt} />
           </>
         );

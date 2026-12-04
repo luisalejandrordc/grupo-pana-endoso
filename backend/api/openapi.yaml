@@ -3945,11 +3945,26 @@ components:
         to: { type: string, format: date }
     DashboardSummary:
       type: object
-      required: [period, generatedAt, kpis, trend, milestones, attention]
+      required:
+        [
+          period,
+          generatedAt,
+          kpis,
+          previous,
+          trendUnit,
+          trend,
+          milestones,
+          attention,
+        ]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
         kpis: { $ref: "#/components/schemas/DashboardSummaryKpis" }
+        previous: { $ref: "#/components/schemas/DashboardComparison" }
+        trendUnit:
+          type: string
+          enum: [day, week, month]
+          description: Time unit of each trend point, chosen from the length of the period (up to 14 days by day, up to 120 days by week, beyond that by month).
         trend:
           type: array
           items: { $ref: "#/components/schemas/DashboardTrendPoint" }
@@ -3957,6 +3972,23 @@ components:
           type: array
           items: { $ref: "#/components/schemas/DashboardMilestoneLoad" }
         attention: { $ref: "#/components/schemas/DashboardAttentionList" }
+    DashboardComparison:
+      type: object
+      description: The period figures of the period of the same length that ends the day before this one starts, to compare the current figures with.
+      required:
+        [
+          period,
+          createdInPeriod,
+          completedInPeriod,
+          cancelledInPeriod,
+          closingRate,
+        ]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        createdInPeriod: { type: integer }
+        completedInPeriod: { type: integer }
+        cancelledInPeriod: { type: integer }
+        closingRate: { type: number, nullable: true }
     DashboardSummaryKpis:
       type: object
       required:
@@ -3996,24 +4028,42 @@ components:
           }
     DashboardTrendPoint:
       type: object
-      required: [month, created, completed, cancelled]
+      required: [start, created, completed, cancelled]
       properties:
-        month:
+        start:
           {
             type: string,
-            example: "2026-11",
-            description: "YYYY-MM in Lima time.",
+            format: date,
+            description: "First day of the bucket in Lima time: the day itself, the Monday of the week or the first of the month.",
           }
         created: { type: integer }
         completed: { type: integer }
         cancelled: { type: integer }
     DashboardMilestoneLoad:
       type: object
-      required: [number, name, activeSales]
+      description: The active sales in a milestone today, split by how they are doing. The four parts add up to activeSales.
+      required:
+        [number, name, activeSales, onTime, approaching, overdue, stalled]
       properties:
         number: { type: integer, minimum: 1, maximum: 6 }
         name: { type: string }
         activeSales: { type: integer }
+        onTime: { type: integer, description: No delay of any kind. }
+        approaching:
+          {
+            type: integer,
+            description: The task in progress used 80% of its time and is not yet late.,
+          }
+        overdue:
+          {
+            type: integer,
+            description: The task in progress is past its due date.,
+          }
+        stalled:
+          {
+            type: integer,
+            description: The next task could start more than 48 hours ago and nobody started it.,
+          }
     DashboardAttentionList:
       type: object
       required: [total, items]
@@ -4052,25 +4102,83 @@ components:
         waitingSince: { type: string, format: date-time, nullable: true }
     DashboardProcess:
       type: object
-      required:
-        [period, generatedAt, cycleTime, reopenedTasks, tasks, cancellations]
+      required: [period, generatedAt, kpis, previous, tasks]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
-        cycleTime: { $ref: "#/components/schemas/DashboardCycleTime" }
-        reopenedTasks: { type: integer }
+        kpis: { $ref: "#/components/schemas/DashboardProcessKpis" }
+        previous: { $ref: "#/components/schemas/DashboardProcessPrevious" }
         tasks:
           type: array
           items: { $ref: "#/components/schemas/DashboardTaskStats" }
-        cancellations: { $ref: "#/components/schemas/DashboardCancellations" }
-    DashboardCycleTime:
+    DashboardProcessKpis:
       type: object
-      required: [sampleSize, medianDays, p90Days]
+      required:
+        [
+          tasksCompleted,
+          cycleSampleSize,
+          cycleMedianDays,
+          onTimeTasks,
+          lateTasks,
+          onTimeRate,
+          reprocesses,
+        ]
       properties:
-        sampleSize:
+        tasksCompleted:
+          {
+            type: integer,
+            description: "Every task completed in the period, with or without a deadline.",
+          }
+        cycleSampleSize:
           { type: integer, description: Sales completed in the period. }
-        medianDays: { type: number, nullable: true }
-        p90Days: { type: number, nullable: true }
+        cycleMedianDays:
+          {
+            type: number,
+            nullable: true,
+            description: Median days from creating a sale to completing it.,
+          }
+        onTimeTasks:
+          {
+            type: integer,
+            description: Completed tasks with a deadline that were completed before it (early or past 80% of the time).,
+          }
+        lateTasks:
+          {
+            type: integer,
+            description: Completed tasks with a deadline that were completed after it.,
+          }
+        onTimeRate:
+          {
+            type: number,
+            nullable: true,
+            description: Percentage of the tasks with a deadline completed on time.,
+          }
+        reprocesses:
+          {
+            type: integer,
+            description: "Tasks reopened or corrected after being completed, each counted once.",
+          }
+    DashboardProcessPrevious:
+      type: object
+      description: The same figures for the period of the same length that ends the day before this one starts.
+      required:
+        [period, tasksCompleted, cycleMedianDays, onTimeRate, reprocesses]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        tasksCompleted: { type: integer }
+        cycleMedianDays: { type: number, nullable: true }
+        onTimeRate: { type: number, nullable: true }
+        reprocesses: { type: integer }
+    DashboardActiveLoad:
+      type: object
+      description: Snapshot of today. The active sales whose current task this is, split by how they are doing. The four parts add up to total.
+      required: [total, onTime, approaching, overdue, stalled]
+      properties:
+        total: { type: integer }
+        onTime: { type: integer }
+        approaching: { type: integer }
+        overdue: { type: integer }
+        stalled: { type: integer }
     DashboardTaskStats:
       type: object
       required:
@@ -4079,11 +4187,12 @@ components:
           name,
           milestone,
           recommendedHours,
-          activeSales,
+          active,
           completedInPeriod,
           medianWorkHours,
           medianWaitHours,
-          onTime,
+          early,
+          approaching,
           late,
           onTimeRate,
         ]
@@ -4095,13 +4204,9 @@ components:
           {
             type: integer,
             nullable: true,
-            description: Null when the task has no SLA.,
+            description: Null when the task has no deadline.,
           }
-        activeSales:
-          {
-            type: integer,
-            description: "Snapshot: active sales whose current task this is.",
-          }
+        active: { $ref: "#/components/schemas/DashboardActiveLoad" }
         completedInPeriod: { type: integer }
         medianWorkHours:
           {
@@ -4115,40 +4220,19 @@ components:
             nullable: true,
             description: From eligible to started.,
           }
-        onTime:
+        early: { type: integer, description: Completed before 80% of the time. }
+        approaching:
           {
             type: integer,
-            description: Completed in the early or approaching phase.,
+            description: Completed after 80% of the time but before the deadline.,
           }
-        late: { type: integer, description: Completed overdue. }
+        late: { type: integer, description: Completed after the deadline. }
         onTimeRate:
           {
             type: number,
             nullable: true,
-            description: Percentage; null for tasks without an SLA or without completions.,
+            description: Percentage completed on time (early plus approaching); null for tasks without a deadline or without completions.,
           }
-    DashboardCancellations:
-      type: object
-      required: [total, byCategory, byTask]
-      properties:
-        total: { type: integer }
-        byCategory:
-          type: array
-          items:
-            type: object
-            required: [category, count]
-            properties:
-              category: { $ref: "#/components/schemas/CancellationCategory" }
-              count: { type: integer }
-        byTask:
-          type: array
-          items:
-            type: object
-            required: [number, name, count]
-            properties:
-              number: { type: integer, minimum: 1, maximum: 13 }
-              name: { type: string }
-              count: { type: integer }
     DashboardMarket:
       type: object
       required:
@@ -4158,8 +4242,12 @@ components:
           models,
           versions,
           colors,
+          categories,
           customerTypes,
           temperatures,
+          distinct,
+          previous,
+          cancellations,
         ]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
@@ -4173,6 +4261,10 @@ components:
         colors:
           type: array
           items: { $ref: "#/components/schemas/DashboardMixItem" }
+        categories:
+          type: array
+          description: The key is a VehicleCategory. A sale counts once per category of its model.
+          items: { $ref: "#/components/schemas/DashboardMixItem" }
         customerTypes:
           type: array
           description: The key is a CustomerType.
@@ -4180,6 +4272,48 @@ components:
         temperatures:
           type: array
           items: { $ref: "#/components/schemas/DashboardTemperatureStats" }
+        distinct: { $ref: "#/components/schemas/DashboardMarketDistinct" }
+        previous:
+          type: object
+          required: [period, distinct]
+          properties:
+            period: { $ref: "#/components/schemas/DashboardPeriod" }
+            distinct: { $ref: "#/components/schemas/DashboardMarketDistinct" }
+        cancellations: { $ref: "#/components/schemas/DashboardCancellations" }
+    DashboardMarketDistinct:
+      type: object
+      description: Different models, versions, colors and customers among the sales created in the period.
+      required: [models, versions, colors, customers]
+      properties:
+        models: { type: integer }
+        versions: { type: integer }
+        colors: { type: integer }
+        customers: { type: integer }
+    DashboardCancellations:
+      type: object
+      required: [total, byCategory, byTask]
+      properties:
+        total: { type: integer }
+        byCategory:
+          type: array
+          items:
+            type: object
+            required: [category, count, amount]
+            properties:
+              category: { $ref: "#/components/schemas/CancellationCategory" }
+              count: { type: integer }
+              # Sum of the quoted final price of those sales; zero for the ones cancelled before their quotation.
+              amount: { $ref: "#/components/schemas/Money" }
+        byTask:
+          type: array
+          items:
+            type: object
+            required: [number, name, count, amount]
+            properties:
+              number: { type: integer, minimum: 1, maximum: 13 }
+              name: { type: string }
+              count: { type: integer }
+              amount: { $ref: "#/components/schemas/Money" }
     DashboardMixItem:
       type: object
       required: [key, label, total, active, completed, cancelled]
@@ -4206,7 +4340,18 @@ components:
     DashboardFinance:
       type: object
       required:
-        [period, generatedAt, pipeline, completed, cash, invoices, monthly]
+        [
+          period,
+          generatedAt,
+          pipeline,
+          completed,
+          cash,
+          invoices,
+          trendUnit,
+          trend,
+          cancelled,
+          previous,
+        ]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
@@ -4216,18 +4361,60 @@ components:
         invoices:
           type: array
           items: { $ref: "#/components/schemas/DashboardInvoiceTotal" }
-        monthly:
+        trendUnit:
+          type: string
+          enum: [day, week, month]
+          description: Time unit of each trend point, chosen from the length of the period like the summary's evolution.
+        trend:
           type: array
-          items: { $ref: "#/components/schemas/DashboardMoneyMonth" }
+          items: { $ref: "#/components/schemas/DashboardMoneyPoint" }
+        cancelled: { $ref: "#/components/schemas/DashboardCancelledMoney" }
+        previous: { $ref: "#/components/schemas/DashboardFinancePrevious" }
+    DashboardCancelledMoney:
+      type: object
+      description: The sales cancelled in the period and the quoted value they carried. Sales cancelled before their quotation carry none.
+      required: [sales, quotedValue]
+      properties:
+        sales: { type: integer }
+        quotedValue: { $ref: "#/components/schemas/Money" }
+    DashboardFinancePrevious:
+      type: object
+      description: The period figures for the period of the same length that ends the day before this one starts. In cash only the fields that follow the period mean something.
+      required: [period, completed, cancelled, cash, invoices]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        completed: { $ref: "#/components/schemas/DashboardCompletedMoney" }
+        cancelled: { $ref: "#/components/schemas/DashboardCancelledMoney" }
+        cash: { $ref: "#/components/schemas/DashboardCashFlow" }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/DashboardInvoiceTotal" }
     DashboardPipelineMoney:
       type: object
       description: Snapshot of the active sales whose quotation (task 1) is completed.
-      required: [sales, quotedValue, finalCommission, provisionalCommission]
+      required:
+        [
+          sales,
+          quotedValue,
+          finalCommission,
+          provisionalCommission,
+          awaitingPaymentSales,
+          awaitingPaymentValue,
+          toyotaDueSales,
+          toyotaDueValue,
+        ]
       properties:
         sales: { type: integer }
         quotedValue: { $ref: "#/components/schemas/Money" }
         finalCommission: { $ref: "#/components/schemas/Money" }
         provisionalCommission: { $ref: "#/components/schemas/Money" }
+        # Active sales whose customer payment (task 4) is not completed, with their quoted value: left to collect.
+        awaitingPaymentSales: { type: integer }
+        awaitingPaymentValue: { $ref: "#/components/schemas/Money" }
+        # Active sales the customer already paid and that were not yet paid to Toyota (task 5), with the final
+        # Toyota amount: left to pay.
+        toyotaDueSales: { type: integer }
+        toyotaDueValue: { $ref: "#/components/schemas/Money" }
     DashboardCompletedMoney:
       type: object
       description: The sales completed in the period.
@@ -4240,6 +4427,8 @@ components:
           accessories,
           releaseProcessing,
           toyotaAmount,
+          commissionVariance,
+          commissionVariationSales,
         ]
       properties:
         sales: { type: integer }
@@ -4249,6 +4438,10 @@ components:
         accessories: { $ref: "#/components/schemas/Money" }
         releaseProcessing: { $ref: "#/components/schemas/Money" }
         toyotaAmount: { $ref: "#/components/schemas/Money" }
+        # Final minus initial commission over these sales; negative when the liquidation lowered it.
+        commissionVariance: { type: string, example: "-120.00" }
+        # How many of these sales ended with a final commission different from the initial one.
+        commissionVariationSales: { type: integer }
     DashboardCashFlow:
       type: object
       required:
@@ -4257,6 +4450,7 @@ components:
           moneyOut,
           net,
           paymentMismatches,
+          mismatchAmount,
           heldInActiveSales,
           inCancelledSales,
         ]
@@ -4274,6 +4468,8 @@ components:
             type: integer,
             description: Payments in the period whose amount differs from the expected one.,
           }
+        # Sum of the absolute differences of those payments, so an excess and a shortfall do not cancel out.
+        mismatchAmount: { $ref: "#/components/schemas/Money" }
         heldInActiveSales:
           {
             type: string,
@@ -4283,7 +4479,7 @@ components:
         inCancelledSales: { $ref: "#/components/schemas/Money" }
     DashboardInvoiceTotal:
       type: object
-      required: [kind, count, amount, mismatches]
+      required: [kind, count, amount, mismatches, mismatchAmount]
       properties:
         kind:
           {
@@ -4293,14 +4489,30 @@ components:
         count: { type: integer }
         amount: { $ref: "#/components/schemas/Money" }
         mismatches: { type: integer }
-    DashboardMoneyMonth:
+        # Sum of the absolute differences of those invoices.
+        mismatchAmount: { $ref: "#/components/schemas/Money" }
+    DashboardMoneyPoint:
       type: object
-      required: [month, commission, moneyIn, moneyOut]
+      description: One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana.
+      required:
+        [
+          start,
+          moneyIn,
+          moneyOut,
+          invoicedCommission,
+          invoicedAccessories,
+          invoicedRelease,
+        ]
       properties:
-        month: { type: string, example: "2026-11" }
-        commission: { $ref: "#/components/schemas/Money" }
+        start:
+          type: string
+          example: "2026-11-16"
+          description: The day, the Monday of the week or the first of the month (YYYY-MM-DD).
         moneyIn: { $ref: "#/components/schemas/Money" }
         moneyOut: { $ref: "#/components/schemas/Money" }
+        invoicedCommission: { $ref: "#/components/schemas/Money" }
+        invoicedAccessories: { $ref: "#/components/schemas/Money" }
+        invoicedRelease: { $ref: "#/components/schemas/Money" }
     DashboardAdvisors:
       type: object
       required: [period, generatedAt, items]
@@ -4319,13 +4531,21 @@ components:
           isActive,
           hasPhoto,
           activeSales,
+          activeOnTime,
+          activeApproaching,
+          activeOverdue,
+          activeStalled,
           createdInPeriod,
           completedInPeriod,
           cancelledInPeriod,
           closingRate,
           medianCycleDays,
           overdueTasks,
+          tasksCompleted,
+          tasksCompletedLate,
+          tasksOnTimeRate,
           pipelineValue,
+          completedValue,
           commission,
         ]
       properties:
@@ -4334,13 +4554,28 @@ components:
         isActive: { type: boolean }
         hasPhoto: { type: boolean }
         activeSales: { type: integer }
+        # Snapshots of today: the four active* parts add up to activeSales. Overdue means the task in progress is
+        # past its due date; approaching, that it used 80% of its time; stalled, that the next task could start
+        # more than 48 hours ago and nobody started it.
+        activeOnTime: { type: integer }
+        activeApproaching: { type: integer }
+        activeOverdue: { type: integer }
+        activeStalled: { type: integer }
         createdInPeriod: { type: integer }
         completedInPeriod: { type: integer }
         cancelledInPeriod: { type: integer }
         closingRate: { type: number, nullable: true }
         medianCycleDays: { type: number, nullable: true }
         overdueTasks: { type: integer }
+        # Tasks completed in the period on the advisor's sales, how many of them were completed past their
+        # deadline, and the percentage completed in time among those that have a recommended duration (null when
+        # none has one).
+        tasksCompleted: { type: integer }
+        tasksCompletedLate: { type: integer }
+        tasksOnTimeRate: { type: number, nullable: true }
         pipelineValue: { $ref: "#/components/schemas/Money" }
+        # Quoted final price of the sales completed in the period.
+        completedValue: { $ref: "#/components/schemas/Money" }
         commission: { $ref: "#/components/schemas/Money" }
     DashboardSystem:
       type: object
@@ -4359,13 +4594,24 @@ components:
             lockedNow: { type: integer }
         notifications:
           type: object
-          required: [pendingNow, oldestPendingAt, sent, failed, skipped]
+          required:
+            [pendingNow, oldestPendingAt, sent, failed, skipped, failedByType]
           properties:
             pendingNow: { type: integer }
             oldestPendingAt: { type: string, format: date-time, nullable: true }
             sent: { type: integer }
             failed: { type: integer }
             skipped: { type: integer }
+            # The failed emails by notification type (sale_assigned, milestone_task_1...), the most frequent first.
+            # Empty when none failed.
+            failedByType:
+              type: array
+              items:
+                type: object
+                required: [type, count]
+                properties:
+                  type: { type: string }
+                  count: { type: integer }
         security:
           type: object
           required:
