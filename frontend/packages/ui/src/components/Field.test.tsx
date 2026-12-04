@@ -89,3 +89,36 @@ describe("Field", () => {
     expect(screen.getByText("3 / 500")).toBeVisible();
   });
 });
+
+describe("Field with a prefix", () => {
+  it("puts the control before the input, in the same row, and still labels the input", () => {
+    render(
+      <Field
+        label="Teléfono"
+        error="No es válido."
+        prefix={
+          <select aria-label="País">
+            <option>Perú</option>
+          </select>
+        }
+      >
+        <input defaultValue="987654321" />
+      </Field>,
+    );
+    const input = screen.getByLabelText("Teléfono");
+    const group = input.closest(".input-group") as HTMLElement;
+    expect(group).not.toBeNull();
+    expect(group.firstElementChild).toBe(screen.getByLabelText("País"));
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("No es válido.");
+  });
+
+  it("changes nothing when there is no prefix", () => {
+    const { container } = render(
+      <Field label="Nombre">
+        <input defaultValue="Ana" />
+      </Field>,
+    );
+    expect(container.querySelector(".input-group")).toBeNull();
+  });
+});
