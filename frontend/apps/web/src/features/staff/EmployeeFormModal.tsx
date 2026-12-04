@@ -435,6 +435,13 @@ export function EmployeeFormModal({
                 }
                 error={errors.businessPhone}
               />
+              <Field
+                label="Correo corporativo"
+                error={errors.businessEmail}
+                className="span-2"
+              >
+                <input required type="email" {...text("businessEmail")} />
+              </Field>
               <PhoneField
                 label="Teléfono personal (opcional)"
                 className="span-2"
@@ -444,12 +451,10 @@ export function EmployeeFormModal({
                 }
                 error={errors.personalPhone}
               />
-              <Field label="Correo corporativo" error={errors.businessEmail}>
-                <input required type="email" {...text("businessEmail")} />
-              </Field>
               <Field
                 label="Correo personal (opcional)"
                 error={errors.personalEmail}
+                className="span-2"
               >
                 <input type="email" {...text("personalEmail")} />
               </Field>
