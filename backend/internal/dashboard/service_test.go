@@ -248,6 +248,23 @@ func TestFinanceCountsOnlyConfirmedAmounts(t *testing.T) {
 	if len(got.Invoices) != 4 || got.Invoices[0].Kind != "toyota" || got.Invoices[1].Amount != "1500.00" || got.Invoices[1].Mismatches != 0 {
 		t.Fatalf("invoices = %+v", got.Invoices)
 	}
+	// Nothing is left to collect or to pay Toyota (no active sale has a quotation), and every payment and
+	// invoice matched what was expected.
+	if p := got.Pipeline; p.AwaitingPaymentSales != 0 || p.AwaitingPaymentValue != "0.00" || p.ToyotaDueSales != 0 || p.ToyotaDueValue != "0.00" {
+		t.Fatalf("pipeline = %+v", p)
+	}
+	if got.Cash.MismatchAmount != "0.00" || got.Invoices[1].MismatchAmount != "0.00" || c.CommissionVariance == "" {
+		t.Fatalf("cash = %+v, invoices = %+v, completed = %+v", got.Cash, got.Invoices, c)
+	}
+	// The cancelled sale is counted; it was cancelled before its quotation, so it carries no value.
+	if got.Cancelled.Sales != 1 || got.Cancelled.QuotedValue == "" {
+		t.Fatalf("cancelled = %+v", got.Cancelled)
+	}
+	// The period before this one has nothing, and the invoices keep their four kinds.
+	if got.Previous.Completed.Sales != 0 || got.Previous.Cancelled.Sales != 0 || got.Previous.Cash.MoneyIn != "0.00" ||
+		len(got.Previous.Invoices) != 4 || got.Previous.Period.To >= got.Period.From {
+		t.Fatalf("previous = %+v", got.Previous)
+	}
 	var commission string
 	for _, m := range got.Monthly {
 		if m.Commission != "0.00" {

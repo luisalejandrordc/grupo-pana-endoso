@@ -2892,6 +2892,21 @@ export interface components {
       cash: components["schemas"]["DashboardCashFlow"];
       invoices: components["schemas"]["DashboardInvoiceTotal"][];
       monthly: components["schemas"]["DashboardMoneyMonth"][];
+      cancelled: components["schemas"]["DashboardCancelledMoney"];
+      previous: components["schemas"]["DashboardFinancePrevious"];
+    };
+    /** @description The sales cancelled in the period and the quoted value they carried. Sales cancelled before their quotation carry none. */
+    DashboardCancelledMoney: {
+      sales: number;
+      quotedValue: components["schemas"]["Money"];
+    };
+    /** @description The period figures for the period of the same length that ends the day before this one starts. In cash only the fields that follow the period mean something. */
+    DashboardFinancePrevious: {
+      period: components["schemas"]["DashboardPeriod"];
+      completed: components["schemas"]["DashboardCompletedMoney"];
+      cancelled: components["schemas"]["DashboardCancelledMoney"];
+      cash: components["schemas"]["DashboardCashFlow"];
+      invoices: components["schemas"]["DashboardInvoiceTotal"][];
     };
     /** @description Snapshot of the active sales whose quotation (task 1) is completed. */
     DashboardPipelineMoney: {
@@ -2899,6 +2914,10 @@ export interface components {
       quotedValue: components["schemas"]["Money"];
       finalCommission: components["schemas"]["Money"];
       provisionalCommission: components["schemas"]["Money"];
+      awaitingPaymentSales: number;
+      awaitingPaymentValue: components["schemas"]["Money"];
+      toyotaDueSales: number;
+      toyotaDueValue: components["schemas"]["Money"];
     };
     /** @description The sales completed in the period. */
     DashboardCompletedMoney: {
@@ -2909,6 +2928,8 @@ export interface components {
       accessories: components["schemas"]["Money"];
       releaseProcessing: components["schemas"]["Money"];
       toyotaAmount: components["schemas"]["Money"];
+      /** @example -120.00 */
+      commissionVariance: string;
     };
     DashboardCashFlow: {
       moneyIn: components["schemas"]["Money"];
@@ -2920,6 +2941,7 @@ export interface components {
       net: string;
       /** @description Payments in the period whose amount differs from the expected one. */
       paymentMismatches: number;
+      mismatchAmount: components["schemas"]["Money"];
       /**
        * @description Snapshot: received from customers minus paid to Toyota, on active sales.
        * @example 3500.50
@@ -2933,6 +2955,7 @@ export interface components {
       count: number;
       amount: components["schemas"]["Money"];
       mismatches: number;
+      mismatchAmount: components["schemas"]["Money"];
     };
     DashboardMoneyMonth: {
       /** @example 2026-11 */

@@ -4340,7 +4340,17 @@ components:
     DashboardFinance:
       type: object
       required:
-        [period, generatedAt, pipeline, completed, cash, invoices, monthly]
+        [
+          period,
+          generatedAt,
+          pipeline,
+          completed,
+          cash,
+          invoices,
+          monthly,
+          cancelled,
+          previous,
+        ]
       properties:
         period: { $ref: "#/components/schemas/DashboardPeriod" }
         generatedAt: { type: string, format: date-time }
@@ -4353,15 +4363,53 @@ components:
         monthly:
           type: array
           items: { $ref: "#/components/schemas/DashboardMoneyMonth" }
+        cancelled: { $ref: "#/components/schemas/DashboardCancelledMoney" }
+        previous: { $ref: "#/components/schemas/DashboardFinancePrevious" }
+    DashboardCancelledMoney:
+      type: object
+      description: The sales cancelled in the period and the quoted value they carried. Sales cancelled before their quotation carry none.
+      required: [sales, quotedValue]
+      properties:
+        sales: { type: integer }
+        quotedValue: { $ref: "#/components/schemas/Money" }
+    DashboardFinancePrevious:
+      type: object
+      description: The period figures for the period of the same length that ends the day before this one starts. In cash only the fields that follow the period mean something.
+      required: [period, completed, cancelled, cash, invoices]
+      properties:
+        period: { $ref: "#/components/schemas/DashboardPeriod" }
+        completed: { $ref: "#/components/schemas/DashboardCompletedMoney" }
+        cancelled: { $ref: "#/components/schemas/DashboardCancelledMoney" }
+        cash: { $ref: "#/components/schemas/DashboardCashFlow" }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/DashboardInvoiceTotal" }
     DashboardPipelineMoney:
       type: object
       description: Snapshot of the active sales whose quotation (task 1) is completed.
-      required: [sales, quotedValue, finalCommission, provisionalCommission]
+      required:
+        [
+          sales,
+          quotedValue,
+          finalCommission,
+          provisionalCommission,
+          awaitingPaymentSales,
+          awaitingPaymentValue,
+          toyotaDueSales,
+          toyotaDueValue,
+        ]
       properties:
         sales: { type: integer }
         quotedValue: { $ref: "#/components/schemas/Money" }
         finalCommission: { $ref: "#/components/schemas/Money" }
         provisionalCommission: { $ref: "#/components/schemas/Money" }
+        # Active sales whose customer payment (task 4) is not completed, with their quoted value: left to collect.
+        awaitingPaymentSales: { type: integer }
+        awaitingPaymentValue: { $ref: "#/components/schemas/Money" }
+        # Active sales the customer already paid and that were not yet paid to Toyota (task 5), with the final
+        # Toyota amount: left to pay.
+        toyotaDueSales: { type: integer }
+        toyotaDueValue: { $ref: "#/components/schemas/Money" }
     DashboardCompletedMoney:
       type: object
       description: The sales completed in the period.
@@ -4374,6 +4422,7 @@ components:
           accessories,
           releaseProcessing,
           toyotaAmount,
+          commissionVariance,
         ]
       properties:
         sales: { type: integer }
@@ -4383,6 +4432,8 @@ components:
         accessories: { $ref: "#/components/schemas/Money" }
         releaseProcessing: { $ref: "#/components/schemas/Money" }
         toyotaAmount: { $ref: "#/components/schemas/Money" }
+        # Final minus initial commission over these sales; negative when the liquidation lowered it.
+        commissionVariance: { type: string, example: "-120.00" }
     DashboardCashFlow:
       type: object
       required:
@@ -4391,6 +4442,7 @@ components:
           moneyOut,
           net,
           paymentMismatches,
+          mismatchAmount,
           heldInActiveSales,
           inCancelledSales,
         ]
@@ -4408,6 +4460,8 @@ components:
             type: integer,
             description: Payments in the period whose amount differs from the expected one.,
           }
+        # Sum of the absolute differences of those payments, so an excess and a shortfall do not cancel out.
+        mismatchAmount: { $ref: "#/components/schemas/Money" }
         heldInActiveSales:
           {
             type: string,
@@ -4417,7 +4471,7 @@ components:
         inCancelledSales: { $ref: "#/components/schemas/Money" }
     DashboardInvoiceTotal:
       type: object
-      required: [kind, count, amount, mismatches]
+      required: [kind, count, amount, mismatches, mismatchAmount]
       properties:
         kind:
           {
@@ -4427,6 +4481,8 @@ components:
         count: { type: integer }
         amount: { $ref: "#/components/schemas/Money" }
         mismatches: { type: integer }
+        # Sum of the absolute differences of those invoices.
+        mismatchAmount: { $ref: "#/components/schemas/Money" }
     DashboardMoneyMonth:
       type: object
       required: [month, commission, moneyIn, moneyOut]
