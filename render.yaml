@@ -1,0 +1,147 @@
+# Render Blueprint for EndosoFlow. Keep this file at the repository root.
+# What each setting means: docs/deployment.md
+#
+# Secrets use `sync: false`: they are never stored in the repository, and Render asks for
+# their values when the Blueprint is applied. Comments next to them say what to enter.
+
+version: "1"
+projects:
+  - name: EndosoFlow
+    environments:
+      - name: Production
+        services:
+          # ---------------------------------------------------------------- API
+          - type: web
+            name: endosoflow-api
+            runtime: go
+            repo: https://github.com/luisalejandrordc/grupo-pana-endoso
+            rootDir: backend/
+            region: oregon
+            plan: free
+            buildCommand: go build -ldflags="-s -w" -o app ./cmd/api
+            startCommand: ./app
+            healthCheckPath: /api/v1/health
+            autoDeployTrigger: commit
+            envVars:
+              - key: ENV
+                value: production
+              # Database
+              - key: DATABASE_URL # PostgreSQL connection URL
+                sync: false
+              # Authentication
+              - key: JWT_SECRET # at least 32 random characters: openssl rand -base64 48
+                sync: false
+              # Public addresses of the two sites (https, no path). Used in emailed links.
+              - key: APP_BASE_URL # e.g. https://endosoflow-app.onrender.com
+                sync: false
+              - key: PORTAL_BASE_URL # e.g. https://endosoflow-portal.onrender.com
+                sync: false
+              # Email (Google Apps Script)
+              - key: MAIL_APPS_SCRIPT_URL # the web app's /exec address
+                sync: false
+              - key: MAIL_APPS_SCRIPT_HMAC_SECRET # same value as the script's property, 32+ characters
+                sync: false
+              - key: MAIL_ALLOWED_RECIPIENTS # optional; if not empty, only these addresses get email
+                sync: false
+              # Codart (DNI and RUC lookup)
+              - key: CODART_BASE_URL
+                sync: false
+              - key: CODART_TOKEN
+                sync: false
+              # Cloudflare R2
+              - key: R2_ACCOUNT_ID
+                sync: false
+              - key: R2_CATALOG_BUCKET # public bucket (vehicle images)
+                sync: false
+              - key: R2_CATALOG_ACCESS_KEY_ID
+                sync: false
+              - key: R2_CATALOG_SECRET_ACCESS_KEY
+                sync: false
+              - key: R2_CATALOG_PUBLIC_BASE_URL
+                sync: false
+              - key: R2_DOCUMENTS_BUCKET # private bucket (sale documents)
+                sync: false
+              - key: R2_DOCUMENTS_ACCESS_KEY_ID
+                sync: false
+              - key: R2_DOCUMENTS_SECRET_ACCESS_KEY
+                sync: false
+              - key: R2_AVATARS_BUCKET # private bucket (employee photos)
+                sync: false
+              - key: R2_AVATARS_ACCESS_KEY_ID
+                sync: false
+              - key: R2_AVATARS_SECRET_ACCESS_KEY
+                sync: false
+
+          # ------------------------------------------------------ Staff site
+          - type: web
+            name: endosoflow-app
+            runtime: static
+            repo: https://github.com/luisalejandrordc/grupo-pana-endoso
+            rootDir: frontend/
+            buildCommand: npm ci && npm run build:web
+            staticPublishPath: apps/web/dist
+            autoDeployTrigger: commit
+            envVars:
+              - key: NODE_VERSION
+                value: "22"
+            # Rules apply in order: /api/* must stay above the /* fallback.
+            routes:
+              - type: rewrite
+                source: /api/*
+                destination: https://endosoflow-api.onrender.com/api/*
+              - type: rewrite
+                source: /*
+                destination: /index.html
+            headers:
+              - path: /*
+                name: X-Frame-Options
+                value: DENY
+              - path: /*
+                name: X-Content-Type-Options
+                value: nosniff
+              # Emailed links carry a one-use token: never send them as a referrer.
+              - path: /*
+                name: Referrer-Policy
+                value: no-referrer
+              - path: /*
+                name: X-Robots-Tag
+                value: noindex, nofollow
+              - path: /assets/*
+                name: Cache-Control
+                value: public, max-age=31536000, immutable
+
+          # --------------------------------------------------- Customer portal
+          - type: web
+            name: endosoflow-portal
+            runtime: static
+            repo: https://github.com/luisalejandrordc/grupo-pana-endoso
+            rootDir: frontend/
+            buildCommand: npm ci && npm run build:portal
+            staticPublishPath: apps/portal/dist
+            autoDeployTrigger: commit
+            envVars:
+              - key: NODE_VERSION
+                value: "22"
+            routes:
+              - type: rewrite
+                source: /api/*
+                destination: https://endosoflow-api.onrender.com/api/*
+              - type: rewrite
+                source: /*
+                destination: /index.html
+            headers:
+              - path: /*
+                name: X-Frame-Options
+                value: DENY
+              - path: /*
+                name: X-Content-Type-Options
+                value: nosniff
+              - path: /*
+                name: Referrer-Policy
+                value: strict-origin-when-cross-origin
+              - path: /*
+                name: X-Robots-Tag
+                value: noindex, nofollow
+              - path: /assets/*
+                name: Cache-Control
+                value: public, max-age=31536000, immutable

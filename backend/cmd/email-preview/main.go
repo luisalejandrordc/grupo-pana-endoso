@@ -27,7 +27,7 @@ func main() {
 }
 
 // frontendLogo is the logo file the frontend serves, relative to the backend folder.
-const frontendLogo = "../frontend/public/endosoflow-logo-landscape.png"
+const frontendLogo = "../frontend/apps/web/public/endosoflow-logo-landscape.png"
 
 func run(dir, appURL, portalURL, logo string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
