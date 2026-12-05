@@ -242,7 +242,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.MailAppsScriptURL != "" && cfg.Env == "staging" && len(cfg.MailAllowedRecipients) == 0 {
 		problems = append(problems, "MAIL_ALLOWED_RECIPIENTS is required in staging when email is configured (addresses or @domains, comma separated)")
 	}
-	cfg.MailLogoURL = strings.TrimSpace(valueOr(getenv("MAIL_LOGO_URL"), cfg.PortalBaseURL+"/endosoflow-logo-landscape.png"))
+	cfg.MailLogoURL = strings.TrimSpace(valueOr(getenv("MAIL_LOGO_URL"), cfg.AppBaseURL+"/endosoflow-logo-landscape.png"))
 	if u, err := url.Parse(cfg.MailLogoURL); err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && cfg.Env == "local")) {
 		problems = append(problems, "MAIL_LOGO_URL must be a public https address (mail clients cannot load images from localhost)")
 	}

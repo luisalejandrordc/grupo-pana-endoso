@@ -137,12 +137,13 @@ Both sites proxy `/api` and `/media` to the API on `http://localhost:8080`.
 
 ## Documentation
 
-| Document                                       | Contents                                                             |
-| ---------------------------------------------- | -------------------------------------------------------------------- |
-| [docs/architecture.md](docs/architecture.md)   | How the backend, database, frontend and background jobs fit together |
-| [docs/sales-process.md](docs/sales-process.md) | The 13 tasks, milestones, SLAs, sale states and permissions          |
-| [docs/api.md](docs/api.md)                     | Authentication and an overview of the API endpoints                  |
-| [docs/configuration.md](docs/configuration.md) | Every environment variable, by group                                 |
-| [docs/development.md](docs/development.md)     | Make commands, tests, CI, the seed tool and conventions              |
+| Document                                       | Contents                                                                                       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [docs/architecture.md](docs/architecture.md)   | How the backend, database, frontend and background jobs fit together                           |
+| [docs/sales-process.md](docs/sales-process.md) | The 13 tasks, milestones, SLAs, sale states and permissions                                    |
+| [docs/api.md](docs/api.md)                     | Authentication and an overview of the API endpoints                                            |
+| [docs/configuration.md](docs/configuration.md) | Every environment variable, by group                                                           |
+| [docs/development.md](docs/development.md)     | Make commands, tests, CI, the seed tool and conventions                                        |
+| [docs/deployment.md](docs/deployment.md)       | How the app is deployed on Render, environment variables, first deployment and troubleshooting |
 
 The full API contract is in [`backend/api/openapi.yaml`](backend/api/openapi.yaml).
