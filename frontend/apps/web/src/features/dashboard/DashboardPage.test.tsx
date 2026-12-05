@@ -443,6 +443,28 @@ function renderPage(role: Role, path = "/dashboard") {
 
 const summaryCalls = () => calls.filter((c) => c.path === "/dashboard/summary");
 
+describe("DashboardPage, refresh", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("has no refresh button and asks for fresh numbers by itself every minute", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderPage("sales_manager");
+    await screen.findByText("Ventas activas");
+    expect(
+      screen.queryByRole("button", { name: /^Actualizar$/ }),
+    ).not.toBeInTheDocument();
+    const before = summaryCalls().length;
+    await vi.advanceTimersByTimeAsync(MIN);
+    await waitFor(() => expect(summaryCalls().length).toBeGreaterThan(before));
+    // The numbers stay on screen, dimmed for a moment so the refresh is noticed even when it is quick.
+    const tab = () => document.querySelector(".dash-tab");
+    expect(screen.getByText("Ventas activas")).toBeInTheDocument();
+    await waitFor(() => expect(tab()).toHaveClass("is-refreshing"));
+    await vi.advanceTimersByTimeAsync(1000);
+    await waitFor(() => expect(tab()).not.toHaveClass("is-refreshing"));
+  });
+});
+
 describe("DashboardPage", () => {
   it("opens on the summary with the cards split into 'Ahora' and 'En el periodo'", async () => {
     renderPage("sales_manager");

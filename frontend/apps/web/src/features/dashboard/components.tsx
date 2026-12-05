@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Badge, ErrorState, Icon, formatDateTime } from "@endosoflow/ui";
 import { errorText } from "@endosoflow/api";
@@ -270,7 +270,30 @@ export function Freshness({ at }: { at: string }) {
   return <p className="dash-fresh">Actualizado: {formatDateTime(at)}</p>;
 }
 
-/** Shows the tab's data when it has it, the skeleton on the first load and the error with a retry otherwise. */
+/** How long the "refreshing" look stays on after the request ends, so a refresh that takes a blink is still seen. */
+const REFRESH_LOOK_MS = 600;
+
+/** True while `active` and for `lingerMs` after it turns off. */
+function useLingering(active: boolean, lingerMs: number) {
+  const [lingering, setLingering] = useState(false);
+  // Turning on is adjusted while rendering, as the React docs advise for state that follows a prop; an effect
+  // would render twice for it.
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (active) setLingering(true);
+  }
+  // Turning off waits on a timer, and only the timer's callback sets state.
+  useEffect(() => {
+    if (active || !lingering) return;
+    const timer = setTimeout(() => setLingering(false), lingerMs);
+    return () => clearTimeout(timer);
+  }, [active, lingering, lingerMs]);
+  return active || lingering;
+}
+
+/**
+ * Shows the tab's data when it has it, the skeleton on the first load and the error with a retry otherwise. */
 export function TabBody<T>({
   query,
   children,
@@ -280,11 +303,16 @@ export function TabBody<T>({
     isPending: boolean;
     isError: boolean;
     error: unknown;
-    isPlaceholderData: boolean;
+    isFetching: boolean;
     refetch: () => unknown;
   };
   children: (data: T) => ReactNode;
 }) {
+  // Any request on top of data already shown dims it: a new filter and the refresh every minute alike.
+  const refreshing = useLingering(
+    query.isFetching && !query.isPending,
+    REFRESH_LOOK_MS,
+  );
   if (query.isPending) return <TabSkeleton />;
   if (query.isError && query.data === undefined)
     return (
@@ -292,8 +320,8 @@ export function TabBody<T>({
     );
   return (
     <div
-      className={`stack${query.isPlaceholderData ? " is-refreshing" : ""}`}
-      aria-busy={query.isPlaceholderData}
+      className={`stack dash-tab${refreshing ? " is-refreshing" : ""}`}
+      aria-busy={refreshing}
     >
       {children(query.data as T)}
     </div>
