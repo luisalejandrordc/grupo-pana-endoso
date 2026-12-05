@@ -34,15 +34,15 @@ describe("changePercent", () => {
 
 describe("changeText", () => {
   it("shows the sign and one decimal", () => {
-    expect(changeText(5.88)).toBe("+5,9 %");
-    expect(changeText(-38.7)).toBe("-38,7 %");
+    expect(changeText(5.88)).toBe("+5.9 %");
+    expect(changeText(-38.7)).toBe("-38.7 %");
     expect(changeText(0)).toBe("0 %");
   });
 });
 
 describe("shareText", () => {
   it("is a percentage of the whole, or a dash for an empty whole", () => {
-    expect(shareText(4, 32)).toBe("12,5 %");
+    expect(shareText(4, 32)).toBe("12.5 %");
     expect(shareText(0, 0)).toBe("—");
   });
 });

@@ -31,7 +31,7 @@ export const invoiceLabels: Record<string, string> = {
   release_processing: "Trámite de liberación",
 };
 
-/** "2026-11" as "nov 26", for chart axes. */
+/** "2026-11" as "nov 26", for chart axes. Lower case and without the period, whatever the ICU data returns. */
 export function monthLabel(month: string): string {
   const [year, m] = month.split("-");
   const date = new Date(Date.UTC(Number(year), Number(m) - 1, 1));
@@ -39,7 +39,7 @@ export function monthLabel(month: string): string {
     month: "short",
     timeZone: "UTC",
   }).format(date);
-  return `${name.replace(".", "")} ${year.slice(2)}`;
+  return `${name.replace(".", "").toLowerCase()} ${year.slice(2)}`;
 }
 
 /** A percentage with one decimal, or a dash. */

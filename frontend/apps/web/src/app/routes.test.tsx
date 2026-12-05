@@ -183,6 +183,6 @@ describe("routes", () => {
       within(screen.getByRole("navigation", { name: "Navegación principal" }))
         .queryAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Ventas", "Clientes", "Catálogo"]);
+    ).toEqual(["Panel", "Ventas", "Clientes", "Catálogo"]);
   });
 });

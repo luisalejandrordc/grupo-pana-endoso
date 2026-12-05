@@ -22,7 +22,7 @@ export function changePercent(
   return ((current - previous) / previous) * 100;
 }
 
-/** "+5,9 %", "-38,7 %" or "0 %". */
+/** "+5.9 %", "-38.7 %" or "0 %". */
 export function changeText(pct: number): string {
   const rounded = Math.round(pct * 10) / 10;
   const text = new Intl.NumberFormat("es-PE", {
@@ -39,7 +39,7 @@ export function shareText(part: number, whole: number): string {
   return `${value.toLocaleString("es-PE", { maximumFractionDigits: 1 })} %`;
 }
 
-/** A difference between two percentages, in percentage points: "+2,9 pp". */
+/** A difference between two percentages, in percentage points: "+2.9 pp". */
 export function pointsText(diff: number): string {
   const rounded = Math.round(diff * 10) / 10;
   const text = new Intl.NumberFormat("es-PE", {

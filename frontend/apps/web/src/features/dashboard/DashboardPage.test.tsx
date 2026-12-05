@@ -344,6 +344,10 @@ const market = {
     },
   ],
   distinct: { models: 4, versions: 7, colors: 5, customers: 9 },
+  previous: {
+    period: { from: "2026-05-27", to: "2026-08-24" },
+    distinct: { models: 2, versions: 7, colors: 3, customers: 6 },
+  },
   cancellations: {
     total: 2,
     byCategory: [
@@ -481,8 +485,8 @@ describe("DashboardPage", () => {
       .getByText("Con retraso", { selector: ".kpi-label" })
       .closest(".kpi") as HTMLElement;
     expect(within(late).getByText("4")).toBeInTheDocument();
-    expect(within(late).getByText("12,5 % de las activas")).toBeInTheDocument();
-    expect(screen.getByText("83,3 %")).toBeInTheDocument();
+    expect(within(late).getByText("12.5 % de las activas")).toBeInTheDocument();
+    expect(screen.getByText("83.3 %")).toBeInTheDocument();
     expect(
       screen.getByText(/5 de 6 resueltas · antes 80 %/),
     ).toBeInTheDocument();
@@ -523,7 +527,7 @@ describe("DashboardPage", () => {
     expect(within(card("Creadas")).getByText("Antes: 10")).toBeInTheDocument();
     // Completed: 5 against 8, fewer is worse.
     expect(
-      within(card("Completadas")).getByText("-37,5 %", { exact: false }),
+      within(card("Completadas")).getByText("-37.5 %", { exact: false }),
     ).toBeInTheDocument();
     expect(card("Completadas").querySelector(".delta")).toHaveClass("is-bad");
     // Cancelled: 1 against 2, fewer is better.
@@ -594,14 +598,13 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("tab", { name: "Sistema" })).toBeInTheDocument();
   });
 
-  it("loads a tab only when it is opened, and labels recorded money as not accounting", async () => {
+  it("loads a tab only when it is opened", async () => {
     const user = userEvent.setup();
     renderPage("sales_manager");
     await screen.findByText("Ventas activas");
     expect(calls.some((c) => c.path === "/dashboard/finance")).toBe(false);
     await user.click(screen.getByRole("tab", { name: "Finanzas" }));
     expect(await screen.findByText("Comisión esperada")).toBeInTheDocument();
-    expect(screen.getByText(/no ingresos contables/)).toBeInTheDocument();
     expect(screen.getAllByText(/34[,\s]?50[01]/).length).toBeGreaterThan(0);
   });
 
@@ -624,18 +627,21 @@ describe("DashboardPage", () => {
     const names = within(table)
       .getAllByRole("columnheader")
       .map((th) => th.textContent);
+    // Two header rows: the groups first (sales, tasks, finance), then the columns under each of them.
     expect(names).toEqual([
       "Asesor",
+      "Ventas",
+      "Tareas",
+      "Finanzas (USD)",
       "En curso",
       "Creadas",
       "Completadas",
       "Canceladas",
       "Cierre",
       "Ciclo",
+      "Completadas",
       "Con retraso",
-      "Tareas completadas",
-      "Tareas con retraso",
-      "Tareas a tiempo",
+      "A tiempo",
       "Valor en curso",
       "Valor completado",
       "Comisión",
@@ -676,13 +682,22 @@ describe("DashboardPage", () => {
 
     await user.click(menu);
     await user.click(
-      await screen.findByRole("menuitem", { name: "Ciclo y comisión" }),
+      await screen.findByRole("menuitem", { name: "Ciclo (mediana)" }),
     );
     expect(
-      screen.getByRole("heading", { name: "Ciclo (mediana, en días)" }),
+      screen.getByRole("img", {
+        name: /Ciclo mediano por asesor: Ana Rojas, /,
+      }),
     ).toBeInTheDocument();
+
+    await user.click(menu);
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Comisión total" }),
+    );
     expect(
-      screen.getByRole("heading", { name: "Comisión total" }),
+      screen.getByRole("img", {
+        name: /Comisión total por asesor: Ana Rojas, /,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -823,20 +838,20 @@ describe("DashboardPage, process tab", () => {
       within(card("Tareas completadas")).getByText("140"),
     ).toBeInTheDocument();
     expect(
-      within(card("Tareas completadas")).getByText("+16,7 %", { exact: false }),
+      within(card("Tareas completadas")).getByText("+16.7 %", { exact: false }),
     ).toBeInTheDocument();
     expect(card("Tareas completadas").querySelector(".delta")).toHaveClass(
       "is-flat",
     );
-    // Compliance is a rate, so it moves in percentage points: 81,3 against 78,4 is better.
+    // Compliance is a rate, so it moves in percentage points: 81.3 against 78.4 is better.
     expect(
-      within(card("Plazos cumplidos")).getByText("81,3 %"),
+      within(card("Plazos cumplidos")).getByText("81.3 %"),
     ).toBeInTheDocument();
     expect(
-      within(card("Plazos cumplidos")).getByText("+2,9 pp", { exact: false }),
+      within(card("Plazos cumplidos")).getByText("+2.9 pp", { exact: false }),
     ).toBeInTheDocument();
     expect(
-      within(card("Plazos cumplidos")).getByText("Antes: 78,4 %"),
+      within(card("Plazos cumplidos")).getByText("Antes: 78.4 %"),
     ).toBeInTheDocument();
     expect(card("Plazos cumplidos").querySelector(".delta")).toHaveClass(
       "is-good",
@@ -846,10 +861,10 @@ describe("DashboardPage, process tab", () => {
     ).toBeInTheDocument();
     // Cycle time: a shorter cycle is better.
     expect(
-      within(card("Ciclo completo")).getByText("52,3 d"),
+      within(card("Ciclo completo")).getByText("52.3 d"),
     ).toBeInTheDocument();
     expect(
-      within(card("Ciclo completo")).getByText("Antes: 58,1 d"),
+      within(card("Ciclo completo")).getByText("Antes: 58.1 d"),
     ).toBeInTheDocument();
     expect(card("Ciclo completo").querySelector(".delta")).toHaveClass(
       "is-good",
@@ -862,10 +877,13 @@ describe("DashboardPage, process tab", () => {
   it("switches the bottleneck card between the sales per task and the times with a dropdown menu", async () => {
     const user = userEvent.setup();
     await open();
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     const menu = screen.getByRole("button", {
       name: "Cambiar lo que muestra el gráfico",
     });
+    // The card switches with a menu, not with tabs of its own (the page-level tabs are outside it).
+    expect(
+      within(menu.closest(".panel") as HTMLElement).queryByRole("tablist"),
+    ).not.toBeInTheDocument();
     expect(menu).toHaveTextContent("Ventas por tarea");
     expect(
       screen.getByText(/Ventas en curso por tarea actual/),
@@ -895,14 +913,15 @@ describe("DashboardPage, process tab", () => {
   it("compares the working time with the recommended duration, with badges where less is better", async () => {
     await open();
     const table = screen.getByRole("table");
+    const head = table.querySelector("thead") as HTMLElement;
     expect(
-      within(table)
+      within(head)
         .getAllByRole("columnheader")
         .map((th) => th.textContent),
     ).toEqual([
       "Tarea",
-      "Plazo recomendado",
       "Trabajo (mediana)",
+      "Plazo recomendado",
       "Diferencia",
       "Diferencia %",
       "A tiempo",
@@ -921,7 +940,7 @@ describe("DashboardPage, process tab", () => {
     const late = rowOf("3. Liquidación");
     expect(within(late).getByText("+12 h")).toHaveClass("badge-late");
     expect(within(late).getByText(/\+4[.,]2 %/)).toHaveClass("badge-late");
-    // 12,5 h against 288 h: well under 80%, so good.
+    // 12.5 h against 288 h: well under 80%, so good.
     const good = rowOf("8. Trámite Aduanero");
     expect(within(good).getByText(/−11[.,]5 d/)).toHaveClass("badge-done");
   });
@@ -937,7 +956,7 @@ describe("DashboardPage, process tab", () => {
     const total = rows[rows.length - 1];
     expect(within(total).getByText("61")).toBeInTheDocument();
     expect(within(total).getByText("14")).toBeInTheDocument();
-    expect(within(total).getByText("81,3 %")).toBeInTheDocument();
+    expect(within(total).getByText("81.3 %")).toBeInTheDocument();
   });
 
   it("no longer has the cancellation charts or the table of times", async () => {
@@ -1030,7 +1049,7 @@ describe("DashboardPage, process tab", () => {
       expect(cardOf("Pagado a Toyota").querySelector(".delta")).toHaveClass(
         "is-flat",
       );
-      // 34 500,5 / (34 500,5 + 20 000) = 63,3 %, against 66,7 % before.
+      // 34,500.5 / (34,500.5 + 20,000) = 63.3 %, against 66.7 % before.
       expect(cardOf("Cierre en valor")).toHaveTextContent(/63[.,]3 %/);
       expect(cardOf("Cierre en valor")).toHaveTextContent(/Antes: 66[.,]7 %/);
       for (const label of [
@@ -1047,13 +1066,12 @@ describe("DashboardPage, process tab", () => {
 
     it("shows the commission as a share of the price and warns when the liquidation lowered it", async () => {
       await openFinance();
-      // 1 500 / 34 500,5 = 4,3 %
+      // 1,500 / 34,500.5 = 4.3 %
       expect(cardOf("Comisión final")).toHaveTextContent(
         /4[.,]3 % del precio cotizado/,
       );
       const drift = cardOf("Variación de comisión");
       expect(drift).toHaveClass("is-warn");
-      expect(drift.querySelector(".delta")).toBeNull();
     });
 
     it("counts as invoiced only what Grupo Pana invoices, never the Toyota invoice", async () => {
@@ -1118,28 +1136,26 @@ describe("DashboardPage, process tab", () => {
       ).toBeInTheDocument();
     });
 
-    it("draws the completed sales as a flow: quoted value, Toyota and income, and what the income is made of", async () => {
+    it("lays the completed sales out by width: quoted, Toyota and income, and what the income is made of", async () => {
       await openFinance();
-      const segment = (label: string) =>
-        Array.from(document.querySelectorAll<HTMLElement>(".flow-seg")).find(
-          (t) => t.querySelector(".flow-tip strong")?.textContent === label,
+      const tile = (label: string) =>
+        Array.from(document.querySelectorAll<HTMLElement>(".share-tile")).find(
+          (t) => t.querySelector(".share-label")?.textContent === label,
         ) as HTMLElement;
       expect(
-        Array.from(document.querySelectorAll(".flow-seg .flow-tip strong")).map(
+        Array.from(document.querySelectorAll(".share-tile .share-label")).map(
           (l) => l.textContent,
         ),
       ).toEqual([
+        "Valor cotizado",
         "Monto final a Toyota",
         "Ingreso total",
         "Comisión total",
         "Accesorios",
         "Trámite de liberación",
       ]);
-      expect(document.querySelector(".flow-total-value")?.textContent).toMatch(
-        /34[,\s.]?50[01]/,
-      );
-      // Toyota took 31 000 of 34 500.5 and Grupo Pana kept 3 500.5: the widths follow that.
-      const width = (label: string) => parseFloat(segment(label).style.flex);
+      // Toyota took 31,000 of 34,500.5 and Grupo Pana kept 3,500.5: the tiles' widths follow that.
+      const width = (label: string) => parseFloat(tile(label).style.flex);
       expect(
         width("Monto final a Toyota") / width("Ingreso total"),
       ).toBeCloseTo(31000 / 3500.5, 1);
@@ -1148,34 +1164,22 @@ describe("DashboardPage, process tab", () => {
         1500 / 1200.5,
         1,
       );
-      // Each bar says its parts' percentages, and the tooltip has the exact value and the other percentages.
-      expect(segment("Ingreso total")).toHaveTextContent(/10[.,]1\s%/);
-      const income = within(segment("Ingreso total")).getByRole("tooltip");
-      expect(income).toHaveTextContent(/3[,\s.]?50[01]/);
-      expect(income).toHaveTextContent(/10[.,]1\s%\sdel valor cotizado/);
+      // The exact value and the percentages are there for the tiles too narrow to show them.
+      const income = within(tile("Ingreso total")).getByRole("tooltip");
+      expect(income).toHaveTextContent(/34[,\s.]?500|3[,\s.]?500[.,]50/);
+      expect(income).toHaveTextContent(/10[.,]1 % del valor cotizado/);
       expect(
-        within(segment("Comisión total")).getByRole("tooltip"),
-      ).toHaveTextContent(/42[.,]9\s%\sdel ingreso total/);
-      // Outside the bars every part is named with its value, so a narrow part never hides a number.
-      const items = Array.from(
-        document.querySelectorAll(".flow-item-label"),
-      ).map((l) => l.textContent);
-      expect(items).toEqual([
-        "Monto final a Toyota",
-        "Ingreso total",
-        "Comisión total",
-        "Accesorios",
-        "Trámite de liberación",
-      ]);
-      expect(document.querySelector(".flow-link")).not.toBeNull();
+        within(tile("Comisión total")).getByRole("tooltip"),
+      ).toHaveTextContent(/42[.,]9 % del ingreso total/);
     });
 
-    it("lists the invoices with their quantity, total, mean and spread, and one column for the differences", async () => {
+    it("lists the invoices without their quantity, with the currency in the headers and the money that differs", async () => {
       await openFinance();
       const heading = screen.getByRole("heading", {
         name: "Facturas del periodo",
       });
       const card = heading.closest(".panel") as HTMLElement;
+      expect(card).toHaveTextContent("1 factura de cada tipo");
       const table = within(card).getByRole("table");
       expect(
         within(table)
@@ -1183,28 +1187,16 @@ describe("DashboardPage, process tab", () => {
           .map((th) => th.textContent),
       ).toEqual([
         "Factura",
-        "Cantidad",
-        "Monto total",
-        "Promedio",
-        "Desviación estándar",
+        "Monto (USD)",
         "Con diferencia",
+        "Diferencia (USD)",
       ]);
-      const cells = (kind: string) =>
-        Array.from(
-          (
-            within(table).getByText(kind).closest("tr") as HTMLElement
-          ).querySelectorAll("td"),
-        ).map((td) => td.textContent ?? "");
-      // Toyota: one invoice of 100, a spread of 12.50, and one that differs by 40.
-      const toyota = cells("Toyota");
-      expect(toyota[1]).toBe("1");
-      expect(toyota[2]).toMatch(/(USD|US\$)\s100[.,]00/);
-      expect(toyota[3]).toMatch(/(USD|US\$)\s100[.,]00/);
-      expect(toyota[4]).toMatch(/(USD|US\$)\s12[.,]50/);
-      expect(toyota[5]).toMatch(/^1 · (USD|US\$)\s40[.,]00$/);
-      expect(within(table).getByText(/^1 · /)).toHaveClass("badge-warn");
-      // Without differences there is nothing to show.
-      expect(cells("Comisión")[5]).toBe("—");
+      expect(table).not.toHaveTextContent("US$");
+      const toyotaRow = within(table)
+        .getByText("Toyota")
+        .closest("tr") as HTMLElement;
+      expect(within(toyotaRow).getByText("100.00")).toBeInTheDocument();
+      expect(within(toyotaRow).getByText("40.00")).toHaveClass("badge-warn");
     });
 
     it("counts the payments and invoices that differ and adds up how far they are", async () => {

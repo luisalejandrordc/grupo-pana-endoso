@@ -991,9 +991,10 @@ describe("StaffPage: filling a new person's name from their DNI", () => {
     await user.type(dialog.getByLabelText("Número de documento"), "45871236");
     await user.click(consult(dialog));
 
+    // The shared lookup shows the server's own message; the names stay open to be typed (checked below).
     expect(
       await dialog.findByText(
-        /Hiciste demasiadas consultas.*Puedes ingresar los datos manualmente/,
+        "Hiciste demasiadas consultas. Espera un momento.",
       ),
     ).toBeVisible();
     expect(dialog.getByLabelText("Nombres")).not.toHaveAttribute("readonly");
