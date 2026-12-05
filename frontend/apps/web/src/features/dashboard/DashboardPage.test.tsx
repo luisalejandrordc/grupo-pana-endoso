@@ -182,6 +182,7 @@ const finance = {
       amount: "100.00",
       mismatches: i === 0 ? 1 : 0,
       mismatchAmount: i === 0 ? "40.00" : "0.00",
+      stdDev: i === 0 ? "12.50" : "0.00",
     }),
   ),
   cancelled: { sales: 2, quotedValue: "20000.00" },
@@ -215,6 +216,7 @@ const finance = {
         amount: "50.00",
         mismatches: 0,
         mismatchAmount: "0.00",
+        stdDev: "0.00",
       }),
     ),
   },
@@ -1131,13 +1133,12 @@ describe("DashboardPage, process tab", () => {
       ).toHaveTextContent(/42[.,]9 % del ingreso total/);
     });
 
-    it("lists the invoices without their quantity, with the currency in the headers and the money that differs", async () => {
+    it("lists the invoices with their quantity, total, mean and spread, and one column for the differences", async () => {
       await openFinance();
       const heading = screen.getByRole("heading", {
         name: "Facturas del periodo",
       });
       const card = heading.closest(".panel") as HTMLElement;
-      expect(card).toHaveTextContent("1 factura de cada tipo");
       const table = within(card).getByRole("table");
       expect(
         within(table)
@@ -1145,16 +1146,28 @@ describe("DashboardPage, process tab", () => {
           .map((th) => th.textContent),
       ).toEqual([
         "Factura",
-        "Monto (USD)",
+        "Cantidad",
+        "Monto total",
+        "Promedio",
+        "Desviación estándar",
         "Con diferencia",
-        "Diferencia (USD)",
       ]);
-      expect(table).not.toHaveTextContent("US$");
-      const toyotaRow = within(table)
-        .getByText("Toyota")
-        .closest("tr") as HTMLElement;
-      expect(within(toyotaRow).getByText("100.00")).toBeInTheDocument();
-      expect(within(toyotaRow).getByText("40.00")).toHaveClass("badge-warn");
+      const cells = (kind: string) =>
+        Array.from(
+          (
+            within(table).getByText(kind).closest("tr") as HTMLElement
+          ).querySelectorAll("td"),
+        ).map((td) => td.textContent ?? "");
+      // Toyota: one invoice of 100, a spread of 12.50, and one that differs by 40.
+      const toyota = cells("Toyota");
+      expect(toyota[1]).toBe("1");
+      expect(toyota[2]).toMatch(/(USD|US\$)\s100[.,]00/);
+      expect(toyota[3]).toMatch(/(USD|US\$)\s100[.,]00/);
+      expect(toyota[4]).toMatch(/(USD|US\$)\s12[.,]50/);
+      expect(toyota[5]).toMatch(/^1 · (USD|US\$)\s40[.,]00$/);
+      expect(within(table).getByText(/^1 · /)).toHaveClass("badge-warn");
+      // Without differences there is nothing to show.
+      expect(cells("Comisión")[5]).toBe("—");
     });
 
     it("counts the payments and invoices that differ and adds up how far they are", async () => {

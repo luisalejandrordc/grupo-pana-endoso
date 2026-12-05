@@ -11,7 +11,6 @@ import {
 } from "./components";
 import { ColumnChart, color } from "./charts";
 import {
-  amountText,
   bucketLabel,
   bucketTitle,
   dayText,
@@ -268,46 +267,64 @@ function CompletedSales({ data }: { data: DashboardFinance }) {
   );
 }
 
-/** The invoices of the period by kind: amount, how many differ from the expected amount and by how much. */
+/**
+ * The invoices of the period by kind: how many, their total, mean and spread, and how many differ from the
+ * expected amount together with how far they are.
+ */
 function InvoicesTable({ data }: { data: DashboardFinance }) {
-  // The four invoices are issued together, so every kind has the same number of them.
-  const each = Math.max(0, ...data.invoices.map((i) => i.count));
   return (
     <ChartCard
       title="Facturas del periodo"
-      subtitle={`${sales(each, "factura", "facturas")} de cada tipo, según la fecha de la factura y con la facturación completada`}
+      subtitle="Según la fecha de la factura y con la facturación completada"
     >
       <div className="table-scroll">
         <table className="table">
           <thead>
             <tr>
               <th>Factura</th>
-              <th className="num">Monto (USD)</th>
-              <th className="num">Con diferencia</th>
-              <th className="num">Diferencia (USD)</th>
+              <th className="num">Cantidad</th>
+              <th className="num">Monto total</th>
+              <th className="num">Promedio</th>
+              <th
+                className="num"
+                title="Cuánto se alejan los montos de su promedio, tomando las facturas del periodo como el total"
+              >
+                Desviación estándar
+              </th>
+              <th
+                className="num"
+                title="Facturas cuyo monto difiere del esperado, y la suma de esas diferencias sin signo"
+              >
+                Con diferencia
+              </th>
             </tr>
           </thead>
           <tbody>
-            {data.invoices.map((i) => (
-              <tr key={i.kind}>
-                <td>{invoiceLabels[i.kind] ?? i.kind}</td>
-                <td className="num">{amountText(i.amount)}</td>
-                <td className="num">
-                  {i.mismatches > 0 ? (
-                    <Badge tone="warn">{i.mismatches}</Badge>
-                  ) : (
-                    0
-                  )}
-                </td>
-                <td className="num">
-                  {i.mismatches > 0 ? (
-                    <Badge tone="warn">{amountText(i.mismatchAmount)}</Badge>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-              </tr>
-            ))}
+            {data.invoices.map((i) => {
+              const mean = average(amount(i.amount), i.count);
+              return (
+                <tr key={i.kind}>
+                  <td>{invoiceLabels[i.kind] ?? i.kind}</td>
+                  <td className="num">{i.count}</td>
+                  <td className="num">{formatMoneyText(i.amount)}</td>
+                  <td className="num">
+                    {mean === null ? "—" : formatMoneyText(String(mean))}
+                  </td>
+                  <td className="num">
+                    {i.count === 0 ? "—" : formatMoneyText(i.stdDev)}
+                  </td>
+                  <td className="num">
+                    {i.mismatches > 0 ? (
+                      <Badge tone="warn">
+                        {i.mismatches} · {formatMoneyText(i.mismatchAmount)}
+                      </Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

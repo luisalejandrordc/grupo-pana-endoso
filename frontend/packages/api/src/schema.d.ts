@@ -2962,6 +2962,7 @@ export interface components {
       amount: components["schemas"]["Money"];
       mismatches: number;
       mismatchAmount: components["schemas"]["Money"];
+      stdDev: components["schemas"]["Money"];
     };
     /** @description One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana. */
     DashboardMoneyPoint: {
