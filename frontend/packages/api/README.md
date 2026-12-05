@@ -35,7 +35,7 @@ export const api = new CustomerApiClient({
 });
 ```
 
-`baseUrl` should stay `/api/v1` in production when the site is on a platform that proxies it (see `docs/DEPLOY.md`): that keeps the refresh cookie first-party.
+`baseUrl` should stay `/api/v1` in production when the site is on a platform that proxies it (see `docs/deployment.md` at the repository root): that keeps the refresh cookie first-party.
 
 ## When the backend contract changes
 

@@ -1,6 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Icon, PageHeader, Tabs, type TabItem } from "@endosoflow/ui";
+import { PageHeader, Tabs, type TabItem } from "@endosoflow/ui";
 import type { Role } from "../../shared/types";
 import { useAdvisors, useSelectableCatalog } from "../sales/queries";
 import { AdvisorsTab } from "./AdvisorsTab";
@@ -27,7 +26,6 @@ import type { TabId } from "./queries";
  */
 export function DashboardPage({ role }: { role: Role }) {
   const [search, setSearch] = useSearchParams();
-  const client = useQueryClient();
   const management = role !== "sales_advisor";
   const allowed = tabsFor(role);
   const rawTab = search.get("tab");
@@ -67,17 +65,6 @@ export function DashboardPage({ role }: { role: Role }) {
           role === "sales_advisor"
             ? "Tu cartera de ventas: cómo avanza y qué necesita atención."
             : "Indicadores del negocio y de la operación."
-        }
-        actions={
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() =>
-              void client.invalidateQueries({ queryKey: ["dashboard"] })
-            }
-          >
-            <Icon name="refresh" size={15} /> Actualizar
-          </button>
         }
       />
 

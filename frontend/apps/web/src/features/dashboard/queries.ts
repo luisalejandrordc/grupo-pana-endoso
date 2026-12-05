@@ -1,12 +1,17 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { dashboardApi, type DashboardParams } from "./api";
 
+/** How often an open tab asks for fresh numbers. */
+const REFRESH_EVERY = 60_000;
+
 export type TabId =
   "summary" | "process" | "market" | "finance" | "advisors" | "system";
 
 /**
  * Every tab is one request, made only while the tab is open (`enabled`). The numbers are aggregates, so they
- * may be a minute old; the previous answer stays on screen while a new filter loads.
+ * may be a minute old; the previous answer stays on screen while a new filter loads. The tab asks again every
+ * minute by itself, but only while the page is visible: a hidden tab of the browser does not keep the server busy,
+ * and it catches up as soon as it is looked at again. The data stays on screen while the new answer arrives.
  */
 function useTab<T>(
   tab: TabId,
@@ -19,6 +24,7 @@ function useTab<T>(
     queryFn: () => fetcher(params),
     enabled,
     staleTime: 60_000,
+    refetchInterval: REFRESH_EVERY,
     placeholderData: keepPreviousData,
   });
 }

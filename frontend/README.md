@@ -5,12 +5,11 @@ Two sites and the packages they share, in one npm-workspaces repository.
 ```
 frontend/
 ├─ apps/
-│  ├─ staff/     Staff site: sales, customers, catalog, team.            → deployed on its own
+│  ├─ web/       Staff site: sales, customers, catalog, team.            → deployed on its own
 │  └─ portal/    Customer portal: customers follow their sales.          → deployed on its own
 ├─ packages/
 │  ├─ ui/        @endosoflow/ui   Design tokens, CSS, React components, hooks, formatters
 │  └─ api/       @endosoflow/api  Types generated from the OpenAPI contract, HTTP client core, error helpers
-├─ docs/         DEPLOY.md        How to deploy both sites on Render
 ├─ package.json  Workspace root: shared tooling and the scripts below
 └─ tsconfig.base.json · eslint.config.js · vitest.setup.ts · .prettierignore
 ```
@@ -60,4 +59,4 @@ Run anything in one workspace with `-w`, for example `npm run test:watch -w @end
 
 ## Deploying
 
-Both sites deploy as separate static sites. Read **[docs/DEPLOY.md](docs/DEPLOY.md)** first: it explains the one decision that affects login (how the browser reaches the API on Render) and gives the exact settings.oth sites
+Both sites deploy as separate static sites on Render. Read **[docs/deployment.md](../docs/deployment.md)** first (at the repository root): it explains the one decision that affects login (how the browser reaches the API on Render) and gives the exact settings. The same setup is described as code in [render.yaml](../render.yaml).
