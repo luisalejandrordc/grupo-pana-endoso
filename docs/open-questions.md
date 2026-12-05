@@ -4,12 +4,6 @@
 
 - Should you use github actions instead of cron-job.org, cause you are already using it for CI (Continuous Integration).
 
-- Should the 'task_instances' table record the eligible_at timestamp? Cause it will always be the same as the completed_at timestamp of the immediate previous task.
-
-- Should Series, VIN, and plate be unique across ALL sales (active, completed, or cancelled)?
-
-- **Single email path.** Without bounce information, a failed delivery is invisible; the notification log only knows the script accepted the message.
-
 Should the Task 1 include this?
 
 - Will customer be in charge of the vehicle release processing? — yes/no checkbox; **Customer-visible.**
@@ -32,7 +26,3 @@ En el excel hay un registro con encargado de tarea 10.3 como TLI y encargado de 
   - LINK_LEVANTE DE UNIDAD
 - Me explicas el Trámite de Liberación por favor? Veo en mis apuntes de la última reu que se solicitan dos documentos, pero no recuerdo de qué, además del "encargado".
 - **Which fields and documents should be visible to the customer?**
-
-Boleta -> Diplomatico, Factura -> los demás
-
-Create the most important UML diagrams.
