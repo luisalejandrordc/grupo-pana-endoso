@@ -58,6 +58,8 @@ The flow is the same for both:
    a new access token. Calls that rely on the cookie (refresh and logout) must also send the header
    `X-Requested-With: EndosoFlow`, otherwise they are rejected with `CSRF_REJECTED`.
 
+![Authentication and request flow](diagrams/en/06-auth-flow.png)
+
 A customer's access token is refused by every staff endpoint, and an employee's token is refused by the portal.
 
 Every sign-in failure (unknown account, wrong password, locked, inactive, not yet activated) answers the same

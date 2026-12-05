@@ -3,18 +3,7 @@
 EndosoFlow has three moving parts: a Go API, a PostgreSQL database and two React sites that talk to the API.
 Files live in object storage and email goes out through a small Google Apps Script.
 
-```
- Staff site (apps/web)      Customer portal (apps/portal)
-        │                              │
-        └──────────── /api/v1 ─────────┘
-                        │
-                  Go API (backend/cmd/api)
-        ┌───────────┬───┴────┬──────────────┐
-        │           │        │              │
-   PostgreSQL   Cloudflare   Google       Codart
-   (all state)      R2       Apps Script  (DNI / RUC)
-                (files)      (email)
-```
+![System architecture](diagrams/en/01-architecture.png)
 
 ## Backend
 
@@ -48,6 +37,8 @@ Each business area is a package under `backend/internal/`, usually split into th
 Modules depend on each other through small interfaces instead of importing each other's internals. For example,
 the `sales` package provides a `Gate` that the `tasks` and `documents` modules use to reach a sale, and the
 `documents` module tells the task engine which required files are still missing.
+
+![Backend structure](diagrams/en/03-backend.png)
 
 ### Request pipeline
 
@@ -101,6 +92,8 @@ Modules do not send email directly. They write a row to the notification outbox 
 the change that caused it. A background **dispatcher** reads the queue and sends the messages, immediately when
 woken by a new notification and otherwise every `MAIL_DISPATCH_INTERVAL`.
 
+![Email delivery with an outbox](diagrams/en/07-email-outbox.png)
+
 Delivery goes through the Google Apps Script web app in `backend/apps-script/`, which only delivers what the
 backend asks for. Requests are signed with an HMAC (`MAIL_APPS_SCRIPT_HMAC_SECRET`). Behavior by environment:
 
@@ -126,7 +119,11 @@ Two jobs run inside the API process and stop gracefully with it:
 
 ## Database
 
-PostgreSQL holds all application state. The schema is managed by goose migrations in `backend/db/migrations/`:
+PostgreSQL holds all application state. The schema is managed by goose migrations in `backend/db/migrations/`.
+
+![Data model](diagrams/en/04-data-model.png)
+
+The migrations, in order:
 
 | Migration | Contents                                                                                          |
 | --------- | ------------------------------------------------------------------------------------------------- |
@@ -162,6 +159,8 @@ Important rules are enforced **in the database**, not only in Go, so they hold e
 ## Frontend
 
 `frontend/` is an npm workspace with two apps and two shared packages.
+
+![Frontend structure](diagrams/en/02-frontend.png)
 
 | Workspace      | Package              | Description                                                                                                                                         |
 | -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |

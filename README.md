@@ -9,6 +9,8 @@ database and two React sites.
 
 > The interface and the emails are in Spanish. The code, comments and documentation are in English.
 
+![System architecture](docs/diagrams/en/01-architecture.png)
+
 ## What it does
 
 - **Sales workspace.** Each sale moves through 13 ordered tasks grouped into 6 milestones. Only one task is in

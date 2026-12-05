@@ -157,6 +157,8 @@ password.
 
 ## Continuous integration
 
+![CI/CD and deployment](diagrams/en/08-cicd.png)
+
 `.github/workflows/ci.yml` runs on every push to `main` and on every pull request, with two jobs.
 
 **`backend`** starts a PostgreSQL 17 service, installs goose and then:

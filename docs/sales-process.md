@@ -5,6 +5,8 @@ sequence, its rules and the Spanish texts shown in the interface are defined in 
 (`backend/db/migrations/0012_seed_reference_data.sql`) and enforced by the `tasks` package and database
 triggers.
 
+![The sales process](diagrams/en/05-sales-process.png)
+
 ## Sale states
 
 | State       | Meaning                                                                                                                                                                                                                                |
