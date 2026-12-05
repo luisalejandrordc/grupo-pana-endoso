@@ -253,7 +253,7 @@ func TestFinanceCountsOnlyConfirmedAmounts(t *testing.T) {
 	if p := got.Pipeline; p.AwaitingPaymentSales != 0 || p.AwaitingPaymentValue != "0.00" || p.ToyotaDueSales != 0 || p.ToyotaDueValue != "0.00" {
 		t.Fatalf("pipeline = %+v", p)
 	}
-	if got.Cash.MismatchAmount != "0.00" || got.Invoices[1].MismatchAmount != "0.00" || c.CommissionVariance == "" {
+	if got.Cash.MismatchAmount != "0.00" || got.Invoices[1].MismatchAmount != "0.00" || got.Invoices[1].StdDev != "0.00" || c.CommissionVariance == "" {
 		t.Fatalf("cash = %+v, invoices = %+v, completed = %+v", got.Cash, got.Invoices, c)
 	}
 	// The cancelled sale is counted; it was cancelled before its quotation, so it carries no value.

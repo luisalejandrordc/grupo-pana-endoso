@@ -4479,7 +4479,7 @@ components:
         inCancelledSales: { $ref: "#/components/schemas/Money" }
     DashboardInvoiceTotal:
       type: object
-      required: [kind, count, amount, mismatches, mismatchAmount]
+      required: [kind, count, amount, mismatches, mismatchAmount, stdDev]
       properties:
         kind:
           {
@@ -4491,6 +4491,9 @@ components:
         mismatches: { type: integer }
         # Sum of the absolute differences of those invoices.
         mismatchAmount: { $ref: "#/components/schemas/Money" }
+        # Standard deviation of the amounts of the invoices of this kind, taking the invoices of the period as the
+        # whole population (zero with a single invoice).
+        stdDev: { $ref: "#/components/schemas/Money" }
     DashboardMoneyPoint:
       type: object
       description: One day, week or month of the money received and paid out (by payment date) and of what Grupo Pana invoiced in its three own kinds (by invoice date). The Toyota invoice is left out, since it is not income of Grupo Pana.

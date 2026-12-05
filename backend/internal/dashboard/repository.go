@@ -549,7 +549,8 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	where := f.where(&b, "s")
 	rows, err := q.Query(ctx, `SELECT i.invoice_kind::text, count(*), `+money("i.invoice_amount", "TRUE")+`,
 			count(*) FILTER (WHERE i.invoice_amount <> i.expected_amount),
-			`+money("abs(i.invoice_amount - i.expected_amount)", "TRUE")+`
+			`+money("abs(i.invoice_amount - i.expected_amount)", "TRUE")+`,
+			coalesce(stddev_pop(i.invoice_amount), 0)::numeric(14,2)::text
 		FROM sale_invoices i
 		JOIN sale_registers s ON s.id = i.sale_id
 		JOIN task_instances t ON t.sale_id = i.sale_id AND t.task_number = 6 AND t.status = 'completed'
@@ -562,7 +563,7 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	found := map[string]InvoiceTotal{}
 	for rows.Next() {
 		var it InvoiceTotal
-		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches, &it.MismatchAmount); err != nil {
+		if err := rows.Scan(&it.Kind, &it.Count, &it.Amount, &it.Mismatches, &it.MismatchAmount, &it.StdDev); err != nil {
 			return nil, err
 		}
 		found[it.Kind] = it
@@ -574,7 +575,7 @@ func loadInvoices(ctx context.Context, q querier, w window, f Filter) ([]Invoice
 	for _, kind := range invoiceKinds {
 		it, ok := found[kind]
 		if !ok {
-			it = InvoiceTotal{Kind: kind, Amount: "0.00", MismatchAmount: "0.00"}
+			it = InvoiceTotal{Kind: kind, Amount: "0.00", MismatchAmount: "0.00", StdDev: "0.00"}
 		}
 		out = append(out, it)
 	}

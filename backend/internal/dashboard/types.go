@@ -364,6 +364,9 @@ type InvoiceTotal struct {
 	Mismatches int    `json:"mismatches"` // invoices whose amount differs from the expected one
 	// MismatchAmount is the sum of the absolute differences of those invoices.
 	MismatchAmount string `json:"mismatchAmount"`
+	// StdDev is the standard deviation of the amounts of the invoices of this kind, taking the invoices of the
+	// period as the whole population (zero with a single invoice).
+	StdDev string `json:"stdDev"`
 }
 
 // MoneyPoint is one day, week or month (Lima time) of the money received and paid out (by payment date) and of
