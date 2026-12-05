@@ -1096,26 +1096,28 @@ describe("DashboardPage, process tab", () => {
       ).toBeInTheDocument();
     });
 
-    it("lays the completed sales out by width: quoted, Toyota and income, and what the income is made of", async () => {
+    it("draws the completed sales as a flow: quoted value, Toyota and income, and what the income is made of", async () => {
       await openFinance();
-      const tile = (label: string) =>
-        Array.from(document.querySelectorAll<HTMLElement>(".share-tile")).find(
-          (t) => t.querySelector(".share-label")?.textContent === label,
+      const segment = (label: string) =>
+        Array.from(document.querySelectorAll<HTMLElement>(".flow-seg")).find(
+          (t) => t.querySelector(".flow-tip strong")?.textContent === label,
         ) as HTMLElement;
       expect(
-        Array.from(document.querySelectorAll(".share-tile .share-label")).map(
+        Array.from(document.querySelectorAll(".flow-seg .flow-tip strong")).map(
           (l) => l.textContent,
         ),
       ).toEqual([
-        "Valor cotizado",
         "Monto final a Toyota",
         "Ingreso total",
         "Comisión total",
         "Accesorios",
         "Trámite de liberación",
       ]);
-      // Toyota took 31 000 of 34 500,5 and Grupo Pana kept 3 500,5: the tiles' widths follow that.
-      const width = (label: string) => parseFloat(tile(label).style.flex);
+      expect(document.querySelector(".flow-total-value")?.textContent).toMatch(
+        /34[,\s.]?50[01]/,
+      );
+      // Toyota took 31 000 of 34 500.5 and Grupo Pana kept 3 500.5: the widths follow that.
+      const width = (label: string) => parseFloat(segment(label).style.flex);
       expect(
         width("Monto final a Toyota") / width("Ingreso total"),
       ).toBeCloseTo(31000 / 3500.5, 1);
@@ -1124,13 +1126,26 @@ describe("DashboardPage, process tab", () => {
         1500 / 1200.5,
         1,
       );
-      // The exact value and the percentages are there for the tiles too narrow to show them.
-      const income = within(tile("Ingreso total")).getByRole("tooltip");
-      expect(income).toHaveTextContent(/34[,\s.]?500|3[,\s.]?500[.,]50/);
-      expect(income).toHaveTextContent(/10[.,]1 % del valor cotizado/);
+      // Each bar says its parts' percentages, and the tooltip has the exact value and the other percentages.
+      expect(segment("Ingreso total")).toHaveTextContent(/10[.,]1\s%/);
+      const income = within(segment("Ingreso total")).getByRole("tooltip");
+      expect(income).toHaveTextContent(/3[,\s.]?50[01]/);
+      expect(income).toHaveTextContent(/10[.,]1\s%\sdel valor cotizado/);
       expect(
-        within(tile("Comisión total")).getByRole("tooltip"),
-      ).toHaveTextContent(/42[.,]9 % del ingreso total/);
+        within(segment("Comisión total")).getByRole("tooltip"),
+      ).toHaveTextContent(/42[.,]9\s%\sdel ingreso total/);
+      // Outside the bars every part is named with its value, so a narrow part never hides a number.
+      const items = Array.from(
+        document.querySelectorAll(".flow-item-label"),
+      ).map((l) => l.textContent);
+      expect(items).toEqual([
+        "Monto final a Toyota",
+        "Ingreso total",
+        "Comisión total",
+        "Accesorios",
+        "Trámite de liberación",
+      ]);
+      expect(document.querySelector(".flow-link")).not.toBeNull();
     });
 
     it("lists the invoices with their quantity, total, mean and spread, and one column for the differences", async () => {

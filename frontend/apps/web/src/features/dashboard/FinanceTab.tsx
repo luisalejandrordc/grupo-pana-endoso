@@ -149,37 +149,33 @@ function MoneyEvolution({ data }: { data: DashboardFinance }) {
   );
 }
 
-type Tone = "doing" | "done" | "plain";
-
-/** One block of the breakdown: as wide as its share of the row, with the exact figures on hover or focus. */
-function ShareTile({
+/** One part of a bar: as wide as its share, with the exact figures on hover or focus. */
+function FlowSegment({
   label,
   value,
-  grow,
+  share,
   tone,
-  main,
+  text,
   lines,
 }: {
   label: string;
   value: number;
-  /** Its share of the row, which sets its width. */
-  grow: number;
-  tone: Tone;
-  /** The percentage shown on the tile. */
-  main?: string;
+  /** Its share of the bar, which sets its width. */
+  share: number;
+  tone: string;
+  /** What the part shows inside the bar: its percentage. */
+  text: string;
   /** What the tooltip adds below the exact value. */
   lines: string[];
 }) {
   return (
     <div
-      className={`share-tile is-${tone}`}
-      style={{ flex: `${Math.max(grow, 1.5)} 1 0%` }}
+      className={`flow-seg is-${tone}`}
+      style={{ flex: `${Math.max(share, 1.5)} 1 0%` }}
       tabIndex={0}
     >
-      <span className="share-label">{label}</span>
-      <strong className="share-value">{whole(value)}</strong>
-      {main && <span className="share-main">{main}</span>}
-      <span role="tooltip" className="share-tip">
+      <span className="flow-seg-text">{text}</span>
+      <span role="tooltip" className="flow-tip">
         <strong>{label}</strong>
         <span>{formatMoneyText(String(value))}</span>
         {lines.map((l) => (
@@ -190,9 +186,33 @@ function ShareTile({
   );
 }
 
+/** What a part of a bar is, told outside the bar where there is room: a swatch, its name, its value and its share. */
+function FlowItem({
+  label,
+  value,
+  share,
+  tone,
+}: {
+  label: string;
+  value: number;
+  share: string;
+  tone: string;
+}) {
+  return (
+    <div className="flow-item">
+      <span className={`flow-swatch is-${tone}`} aria-hidden="true" />
+      <span className="flow-item-text">
+        <span className="flow-item-label">{label}</span>
+        <strong className="flow-item-value">{whole(value)}</strong>
+        <span className="flow-item-share">{share}</span>
+      </span>
+    </div>
+  );
+}
+
 /**
- * The sales completed in the period as a comparison of widths: what the customers were quoted, how much of it
- * went to Toyota and how much stayed with Grupo Pana, and what that income is made of.
+ * The sales completed in the period as a flow: the quoted value splits into what goes to Toyota and the income of
+ * Grupo Pana, and that income, widened to the full row, splits into what it is made of. Widths follow the shares.
  */
 function CompletedSales({ data }: { data: DashboardFinance }) {
   const { completed } = data;
@@ -200,16 +220,27 @@ function CompletedSales({ data }: { data: DashboardFinance }) {
   const toyota = amount(completed.toyotaAmount);
   const income = quoted - toyota;
   const parts = [
-    { label: "Comisión total", value: amount(completed.commission) },
-    { label: "Accesorios", value: amount(completed.accessories) },
+    {
+      label: "Comisión total",
+      value: amount(completed.commission),
+      tone: "part-1",
+    },
+    {
+      label: "Accesorios",
+      value: amount(completed.accessories),
+      tone: "part-2",
+    },
     {
       label: "Trámite de liberación",
       value: amount(completed.releaseProcessing),
+      tone: "part-3",
     },
   ];
   const partsTotal = sum(parts.map((p) => p.value));
   const of = (part: number, total: number) =>
     total > 0 ? percent(Math.round((part / total) * 1000) / 10) : "—";
+  const toyotaShare = quoted > 0 ? (toyota / quoted) * 100 : 0;
+  const incomeShare = quoted > 0 ? (income / quoted) * 100 : 0;
   return (
     <ChartCard
       title="Ventas completadas"
@@ -217,51 +248,84 @@ function CompletedSales({ data }: { data: DashboardFinance }) {
       empty={completed.sales === 0}
       emptyText="No se completaron ventas en este periodo."
     >
-      <div className="share-block">
-        <div className="share-row">
-          <ShareTile
-            label="Valor cotizado"
-            value={quoted}
-            grow={100}
-            tone="doing"
-            lines={["Lo que pagan los clientes por las ventas completadas"]}
-          />
+      <div className="flow">
+        <div className="flow-head">
+          <div className="flow-total">
+            <span className="flow-total-label">Valor cotizado</span>
+            <strong className="flow-total-value">{whole(quoted)}</strong>
+          </div>
         </div>
-        <div className="share-row">
-          <ShareTile
+
+        <div
+          className="flow-bar"
+          role="img"
+          aria-label={`Valor cotizado ${formatMoneyText(String(quoted))}: monto final a Toyota ${formatMoneyText(String(toyota))} (${of(toyota, quoted)}) e ingreso total ${formatMoneyText(String(income))} (${of(income, quoted)})`}
+        >
+          <FlowSegment
             label="Monto final a Toyota"
             value={toyota}
-            grow={quoted > 0 ? (toyota / quoted) * 100 : 0}
-            tone="doing"
-            main={of(toyota, quoted)}
+            share={toyotaShare}
+            tone="toyota"
+            text={of(toyota, quoted)}
             lines={[`${of(toyota, quoted)} del valor cotizado`]}
           />
-          <ShareTile
+          <FlowSegment
             label="Ingreso total"
             value={income}
-            grow={quoted > 0 ? (income / quoted) * 100 : 0}
-            tone="done"
-            main={of(income, quoted)}
+            share={incomeShare}
+            tone="income"
+            text={of(income, quoted)}
             lines={[`${of(income, quoted)} del valor cotizado`]}
           />
         </div>
-        <h3 className="share-title">Composición del ingreso</h3>
-        <div className="share-row">
-          {parts.map((p) => (
-            <ShareTile
-              key={p.label}
-              label={p.label}
-              value={p.value}
-              grow={partsTotal > 0 ? (p.value / partsTotal) * 100 : 0}
-              tone="plain"
-              main={of(p.value, income)}
-              lines={[
-                `${of(p.value, income)} del ingreso total`,
-                `${of(p.value, quoted)} del valor cotizado`,
-              ]}
-            />
-          ))}
+        <div className="flow-items is-two">
+          <FlowItem
+            label="Monto final a Toyota"
+            value={toyota}
+            share={`${of(toyota, quoted)} del valor cotizado`}
+            tone="toyota"
+          />
+          <FlowItem
+            label="Ingreso total"
+            value={income}
+            share={`${of(income, quoted)} del valor cotizado`}
+            tone="income"
+          />
         </div>
+
+        {income > 0 && (
+          <>
+            <br />
+            <h3 className="flow-title">Composición del ingreso</h3>
+            <div className="flow-bar">
+              {parts.map((p) => (
+                <FlowSegment
+                  key={p.label}
+                  label={p.label}
+                  value={p.value}
+                  share={partsTotal > 0 ? (p.value / partsTotal) * 100 : 0}
+                  tone={p.tone}
+                  text={of(p.value, income)}
+                  lines={[
+                    `${of(p.value, income)} del ingreso total`,
+                    `${of(p.value, quoted)} del valor cotizado`,
+                  ]}
+                />
+              ))}
+            </div>
+            <div className="flow-items is-three">
+              {parts.map((p) => (
+                <FlowItem
+                  key={p.label}
+                  label={p.label}
+                  value={p.value}
+                  share={`${of(p.value, income)} del ingreso`}
+                  tone={p.tone}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </ChartCard>
   );
