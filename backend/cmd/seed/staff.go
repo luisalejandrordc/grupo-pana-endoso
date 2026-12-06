@@ -61,7 +61,7 @@ func loadStaffFile(path string) ([]realPerson, error) {
 			p.DocumentType = "DNI"
 		}
 		if p.Nationality == "" {
-			p.Nationality = "Peruana"
+			p.Nationality = "Perú"
 		}
 		if p.Role == "" {
 			p.Role = "system_admin"
