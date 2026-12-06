@@ -1435,3 +1435,152 @@ describe("StaffPage: the phones, with their country", () => {
     });
   });
 });
+
+describe("StaffPage: the country of nationality", () => {
+  async function openCreate() {
+    const { user } = setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo colaborador/ }),
+    );
+    return {
+      user,
+      dialog: within(screen.getByRole("dialog", { name: "Nuevo colaborador" })),
+    };
+  }
+  const faceOf = (dialog: ReturnType<typeof within>) =>
+    dialog
+      .getByLabelText("País de nacionalidad")
+      .closest(".country-box")!
+      .querySelector(".country-face")!;
+
+  it("is chosen from the list, and starts on Peru, where the company is", async () => {
+    const { dialog } = await openCreate();
+    const select = dialog.getByLabelText(
+      "País de nacionalidad",
+    ) as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect(select).toBeRequired();
+    expect(faceOf(dialog)).toHaveTextContent("Perú");
+    expect(within(select).getAllByRole("option").length).toBeGreaterThan(240);
+    expect(dialog.queryByLabelText("Nacionalidad")).toBeNull();
+  });
+
+  it("is saved as the country's name", async () => {
+    answers["POST /employees"] = () =>
+      json(
+        { employee: employee({ id: "nuevo" }), activationLinkIssued: true },
+        201,
+      );
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.type(dialog.getByLabelText("Nombres"), "Luis");
+    await user.type(dialog.getByLabelText("Apellidos"), "Quispe");
+    await user.selectOptions(
+      dialog.getByLabelText("País de nacionalidad"),
+      "Colombia",
+    );
+    fireEvent.change(dialog.getByLabelText("Fecha de nacimiento"), {
+      target: { value: "1990-01-01" },
+    });
+    fireEvent.change(dialog.getByLabelText("Fecha de contratación"), {
+      target: { value: "2024-02-01" },
+    });
+    await user.type(
+      dialog.getByLabelText("Teléfono corporativo"),
+      "1 555 0100",
+    );
+    await user.type(
+      dialog.getByLabelText("Correo corporativo"),
+      "luis@grupopana.pe",
+    );
+    await user.click(dialog.getByRole("button", { name: "Crear colaborador" }));
+    await waitFor(() => expect(calling("POST", "/employees")).toHaveLength(1));
+    expect(calling("POST", "/employees")[0].body).toMatchObject({
+      nationality: "Colombia",
+    });
+  });
+
+  it("is saved as Peru when nothing was changed", async () => {
+    answers["POST /employees"] = () =>
+      json(
+        { employee: employee({ id: "nuevo" }), activationLinkIssued: true },
+        201,
+      );
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.type(dialog.getByLabelText("Nombres"), "Luis");
+    await user.type(dialog.getByLabelText("Apellidos"), "Quispe");
+    fireEvent.change(dialog.getByLabelText("Fecha de nacimiento"), {
+      target: { value: "1990-01-01" },
+    });
+    fireEvent.change(dialog.getByLabelText("Fecha de contratación"), {
+      target: { value: "2024-02-01" },
+    });
+    await user.type(
+      dialog.getByLabelText("Teléfono corporativo"),
+      "1 555 0100",
+    );
+    await user.type(
+      dialog.getByLabelText("Correo corporativo"),
+      "luis@grupopana.pe",
+    );
+    await user.click(dialog.getByRole("button", { name: "Crear colaborador" }));
+    await waitFor(() => expect(calling("POST", "/employees")).toHaveLength(1));
+    expect(calling("POST", "/employees")[0].body).toMatchObject({
+      nationality: "Perú",
+    });
+  });
+
+  it("shows what an older record was saved with, marked, and does not stop saving something else", async () => {
+    // The fixtures carry "Peruana": written before there was a list.
+    answers["PATCH /employees/ana"] = () =>
+      json({ ...ana, firstName: "Anita", version: 4 });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Ana Rojas" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    expect(faceOf(dialog)).toHaveTextContent("Peruana");
+    expect(
+      within(dialog.getByLabelText("País de nacionalidad")).getByRole(
+        "option",
+        {
+          name: "Peruana (valor anterior)",
+        },
+      ),
+    ).toBeInTheDocument();
+
+    await user.clear(dialog.getByLabelText("Nombres"));
+    await user.type(dialog.getByLabelText("Nombres"), "Anita");
+    await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(calling("PATCH", "/employees/ana")).toHaveLength(1),
+    );
+    expect(calling("PATCH", "/employees/ana")[0].body).toEqual({
+      version: 3,
+      firstName: "Anita",
+    });
+  });
+
+  it("replaces the older text with a country when one is chosen", async () => {
+    answers["PATCH /employees/ana"] = () =>
+      json({ ...ana, nationality: "Perú", version: 4 });
+    const { user } = setup();
+    await user.click(await screen.findByRole("button", { name: "Ana Rojas" }));
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Ficha del colaborador" }),
+    );
+    await user.selectOptions(
+      dialog.getByLabelText("País de nacionalidad"),
+      "Perú",
+    );
+    await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(calling("PATCH", "/employees/ana")).toHaveLength(1),
+    );
+    expect(calling("PATCH", "/employees/ana")[0].body).toEqual({
+      version: 3,
+      nationality: "Perú",
+    });
+  });
+});

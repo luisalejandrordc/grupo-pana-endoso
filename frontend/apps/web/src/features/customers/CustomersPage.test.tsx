@@ -770,7 +770,10 @@ describe("the phone of a customer", () => {
     await user.type(dialog.getByLabelText("Nombres"), "Rosa");
     await user.type(dialog.getByLabelText("Apellidos"), "Mendoza");
     await user.selectOptions(dialog.getByLabelText("Género"), "F");
-    await user.type(dialog.getByLabelText("Nacionalidad"), "Peruana");
+    await user.selectOptions(
+      dialog.getByLabelText("País de nacionalidad"),
+      "Perú",
+    );
     await user.type(
       dialog.getByLabelText("Correo electrónico"),
       "rosa@test.pe",
@@ -875,5 +878,126 @@ describe("the phone of a customer", () => {
     expect(
       dialog.getByRole("button", { name: "Guardar cambios" }),
     ).toBeDisabled();
+  });
+});
+
+// ---- the country of a nationality ----
+
+describe("the country of a customer", () => {
+  const openCreate = async () => {
+    const view = renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /Nuevo cliente/ }),
+    );
+    return { ...view, user, dialog: within(await screen.findByRole("dialog")) };
+  };
+  const faceOf = (dialog: ReturnType<typeof within>, label: string) =>
+    dialog
+      .getByLabelText(label)
+      .closest(".country-box")!
+      .querySelector(".country-face")!;
+
+  it("is chosen from a list of countries, not written, and starts without one", async () => {
+    const { dialog } = await openCreate();
+    const select = dialog.getByLabelText(
+      "País de nacionalidad",
+    ) as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect(faceOf(dialog, "País de nacionalidad")).toHaveTextContent(
+      "Selecciona un país",
+    );
+    expect(within(select).getAllByRole("option").length).toBeGreaterThan(240);
+    expect(dialog.queryByLabelText("Nacionalidad")).toBeNull();
+  });
+
+  it("is asked for as the country of nationality for a person, and as the country for an organization", async () => {
+    const { user, dialog } = await openCreate();
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    expect(
+      await dialog.findByText("Selecciona el país de nacionalidad."),
+    ).toBeVisible();
+
+    await user.selectOptions(
+      dialog.getByLabelText("Tipo de cliente"),
+      "embajada",
+    );
+    expect(dialog.queryByLabelText("País de nacionalidad")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    expect(await dialog.findByText("Selecciona el país.")).toBeVisible();
+    expect(dialog.getByLabelText("País")).toBeVisible();
+  });
+
+  it("is saved as the country's name", async () => {
+    override = (call) =>
+      call.method === "POST" && call.path === "/customers"
+        ? json(person(), 201)
+        : undefined;
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText("Número de documento"), "45871236");
+    await user.type(dialog.getByLabelText("Nombres"), "Rosa");
+    await user.type(dialog.getByLabelText("Apellidos"), "Mendoza");
+    await user.selectOptions(dialog.getByLabelText("Género"), "F");
+    await user.selectOptions(
+      dialog.getByLabelText("País de nacionalidad"),
+      "Chile",
+    );
+    await user.type(dialog.getByLabelText("Teléfono"), "987654321");
+    await user.type(
+      dialog.getByLabelText("Correo electrónico"),
+      "rosa@test.pe",
+    );
+    await user.click(dialog.getByRole("button", { name: "Crear cliente" }));
+    await waitFor(() =>
+      expect(
+        calls.some((c) => c.method === "POST" && c.path === "/customers"),
+      ).toBe(true),
+    );
+    expect(
+      calls.find((c) => c.method === "POST" && c.path === "/customers")!.body,
+    ).toMatchObject({ nationality: "Chile" });
+  });
+
+  it("shows what an older record was saved with, marked, and saves nothing for it", async () => {
+    // person() carries "Peruana": written before there was a list.
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(faceOf(dialog, "País de nacionalidad")).toHaveTextContent("Peruana");
+    expect(
+      within(dialog.getByLabelText("País de nacionalidad")).getByRole(
+        "option",
+        {
+          name: "Peruana (valor anterior)",
+        },
+      ),
+    ).toBeInTheDocument();
+    expect(
+      dialog.getByRole("button", { name: "Guardar cambios" }),
+    ).toBeDisabled();
+  });
+
+  it("replaces the older text with a country when one is chosen", async () => {
+    override = (call) =>
+      call.method === "PATCH"
+        ? json(person({ nationality: "Perú", version: 2 }))
+        : undefined;
+    renderPage("sales_manager");
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Lucía Quispe"));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.selectOptions(
+      dialog.getByLabelText("País de nacionalidad"),
+      "Perú",
+    );
+    expect(faceOf(dialog, "País de nacionalidad")).toHaveTextContent("Perú");
+    await user.click(dialog.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === "PATCH")).toBe(true),
+    );
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
+      nationality: "Perú",
+    });
   });
 });

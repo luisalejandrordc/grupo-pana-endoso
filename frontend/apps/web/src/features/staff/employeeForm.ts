@@ -26,7 +26,7 @@ export const emptyEmployeeForm: EmployeeForm = {
   firstName: "",
   lastName: "",
   nameSource: "manual",
-  nationality: "Peruana",
+  nationality: "Perú",
   gender: "F",
   birthdate: "",
   hireDate: "",

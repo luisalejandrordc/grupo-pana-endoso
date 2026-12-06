@@ -12,6 +12,7 @@ import {
 } from "../../shared/lookup/ExistenceNotice";
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import { phoneProblem } from "../../shared/phone/phone";
+import { CountryField } from "../../shared/ui/CountryField";
 import { PhoneField } from "../../shared/ui/PhoneField";
 import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import { LockedNameHint, LookupNotice } from "../../shared/lookup/LookupNotice";
@@ -412,13 +413,16 @@ export function EmployeeFormModal({
                   <option value="M">Masculino</option>
                 </select>
               </Field>
-              <Field
-                label="Nacionalidad"
+              <CountryField
+                label="País de nacionalidad"
                 className="span-2"
+                required
+                value={form.nationality}
+                onChange={(value) =>
+                  setForm((old) => ({ ...old, nationality: value }))
+                }
                 error={errors.nationality}
-              >
-                <input required {...text("nationality")} />
-              </Field>
+              />
             </div>
           </div>
 
