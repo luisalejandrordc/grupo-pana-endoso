@@ -296,6 +296,40 @@
   overflow-wrap: anywhere;
 }
 
+/* How to reach the customer: an icon (or the phone's flag) and the detail, one per line. */
+.side-contact {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  font-size: 14px;
+}
+
+.side-contact li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.side-contact li > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.side-contact a {
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 4px;
+}
+
 .side-person {
   display: flex;
   align-items: flex-start;

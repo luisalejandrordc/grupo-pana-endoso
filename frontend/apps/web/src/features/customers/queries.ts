@@ -25,6 +25,17 @@ export function useCustomerList(params: CustomerListParams) {
   });
 }
 
+/** One customer's record: its contact details, for a screen that only has the name and the document. */
+export function useCustomer(id: string) {
+  return useQuery({
+    queryKey: customerKeys.detail(id),
+    queryFn: () => customersApi.get(id),
+    // Contact details change by hand and rarely; a minute is fresh enough, and the sale does not wait on it.
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 /** Totals for the summary cards: one tiny request per status. */
 export function useCreateCustomer() {
   const client = useQueryClient();

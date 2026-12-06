@@ -17,6 +17,7 @@ import {
   type Toast,
 } from "@endosoflow/ui";
 import { Avatar } from "../../shared/ui/Avatar";
+import { CustomerCard } from "./CustomerCard";
 import { salesApi, type ApiSale } from "./api";
 import {
   CancelSaleDialog,
@@ -334,13 +335,7 @@ function Loaded({
               )}
             </dl>
           </section>
-          <section className="side-card">
-            <h3>Cliente</h3>
-            <p className="side-name">{sale.customer.name}</p>
-            <p className="side-sub">
-              {sale.customer.documentType} {sale.customer.documentNumber}
-            </p>
-          </section>
+          <CustomerCard customer={sale.customer} />
           <section className="side-card">
             <h3>Asesor responsable</h3>
             <div className="side-person">
