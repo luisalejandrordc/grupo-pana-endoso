@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   allFields,
+  amountsCoincide,
   amountsDiffer,
   applyChange,
   applyLookup,
+  centsOf,
+  centsToText,
   isDirty,
+  liveAmounts,
   lockedKeys,
+  mismatchKeys,
   taskForms,
   toDraft,
   toPayload,
@@ -267,5 +272,246 @@ describe("limits of the free-text fields", () => {
     const invoices = allFields(6).filter((f) => f.def.key === "mismatchReason");
     expect(invoices).toHaveLength(4);
     for (const f of invoices) expect(f.def.limit).toBe(500);
+  });
+});
+
+describe("amounts", () => {
+  it("reads an amount in cents, however it is written", () => {
+    expect(centsOf("35000")).toBe(3500000);
+    expect(centsOf("35000.5")).toBe(3500050);
+    expect(centsOf("35000.50")).toBe(3500050);
+    expect(centsOf("35000.")).toBe(3500000);
+    expect(centsOf("0.05")).toBe(5);
+  });
+
+  it("does not take what is not an amount for one", () => {
+    expect(centsOf("")).toBeNull();
+    expect(centsOf(undefined)).toBeNull();
+    expect(centsOf(".")).toBeNull();
+    expect(centsOf("abc")).toBeNull();
+    expect(centsOf("1.234")).toBeNull();
+    expect(centsOf("-5")).toBeNull();
+  });
+
+  it("writes cents back as the amount the API speaks", () => {
+    expect(centsToText(3500050)).toBe("35000.50");
+    expect(centsToText(5)).toBe("0.05");
+    expect(centsToText(0)).toBe("0.00");
+    expect(centsToText(-150000)).toBe("-1500.00");
+  });
+
+  it("knows two amounts are the same however they are written", () => {
+    expect(amountsCoincide("35000", "35000.00")).toBe(true);
+    expect(amountsCoincide("35000.5", "35000.50")).toBe(true);
+    expect(amountsCoincide("35000", "35000.01")).toBe(false);
+    expect(amountsCoincide("", "35000.00")).toBe(false);
+    expect(amountsCoincide("35000", undefined)).toBe(false);
+  });
+});
+
+describe("the amounts that follow what is typed", () => {
+  const quote = {
+    initialToyotaAmount: "27500.00",
+    initialCommission: "3000.00",
+    accessoryAmount: "2500.00",
+    releaseProcessingAmount: "2000.00",
+  };
+  const saved1 = toDraft(1, quote, { quotedFinalPrice: "35000.00" });
+
+  it("leaves the server's value alone while nothing it depends on has changed", () => {
+    expect(liveAmounts(1, saved1, saved1)).toEqual({});
+    // The same amount written another way is not a change.
+    expect(
+      liveAmounts(1, saved1, { ...saved1, accessoryAmount: "2500" }),
+    ).toEqual({});
+  });
+
+  it("adds the four amounts of task 1 as one of them changes", () => {
+    const draft = { ...saved1, accessoryAmount: "3500.50" };
+    expect(liveAmounts(1, saved1, draft)).toEqual({
+      quotedFinalPrice: "36000.50",
+    });
+  });
+
+  it("gives no price for task 1 while an amount is missing, as the server does", () => {
+    const draft = { ...saved1, releaseProcessingAmount: "" };
+    expect(liveAmounts(1, saved1, draft)).toEqual({ quotedFinalPrice: null });
+    expect(
+      liveAmounts(1, toDraft(1, {}), {
+        ...toDraft(1, {}),
+        initialCommission: "5",
+      }),
+    ).toEqual({
+      quotedFinalPrice: null,
+    });
+  });
+
+  it("works out a first quote as the last amount is typed", () => {
+    const empty = toDraft(1, {});
+    const typed = {
+      ...empty,
+      initialToyotaAmount: "27500",
+      initialCommission: "3000",
+      accessoryAmount: "2500",
+      releaseProcessingAmount: "2000.5",
+    };
+    expect(liveAmounts(1, empty, typed)).toEqual({
+      quotedFinalPrice: "35000.50",
+    });
+  });
+
+  it("works out task 3's final commission from task 1's amounts and the final Toyota amount", () => {
+    const saved3 = toDraft(
+      3,
+      { finalToyotaAmount: "27000.00" },
+      { finalCommission: "3500.00" },
+    );
+    expect(liveAmounts(3, saved3, saved3, quote)).toEqual({});
+    const typed = { ...saved3, finalToyotaAmount: "26500.00" };
+    expect(liveAmounts(3, saved3, typed, quote)).toEqual({
+      finalCommission: "4000.00",
+    });
+  });
+
+  it("gives no commission while the final Toyota amount is missing, and says what a too-high one makes", () => {
+    const saved3 = toDraft(3, { finalToyotaAmount: "27000.00" });
+    expect(
+      liveAmounts(3, saved3, { ...saved3, finalToyotaAmount: "" }, quote),
+    ).toEqual({
+      finalCommission: null,
+    });
+    // More than Toyota was told it would receive plus the commission: the commission would be negative.
+    expect(
+      liveAmounts(3, saved3, { ...saved3, finalToyotaAmount: "31000" }, quote),
+    ).toEqual({
+      finalCommission: "-500.00",
+    });
+  });
+
+  it("waits for task 1's amounts when they have not arrived, instead of guessing", () => {
+    const saved3 = toDraft(3, {});
+    expect(
+      liveAmounts(
+        3,
+        saved3,
+        { ...saved3, finalToyotaAmount: "1000" },
+        undefined,
+      ),
+    ).toEqual({});
+    expect(
+      liveAmounts(3, saved3, { ...saved3, finalToyotaAmount: "1000" }, null),
+    ).toEqual({});
+  });
+
+  it("has nothing to work out for the other tasks", () => {
+    const draft = toDraft(4, {});
+    expect(liveAmounts(4, draft, { ...draft, depositedAmount: "5" })).toEqual(
+      {},
+    );
+  });
+});
+
+describe("the reason for a difference", () => {
+  it("is found for the amount of a deposit, of Toyota's payment and of each invoice", () => {
+    expect(mismatchKeys(4, "depositedAmount")).toEqual({
+      reason: "mismatchReason",
+      expected: "expectedAmount",
+    });
+    expect(mismatchKeys(5, "depositedAmount")?.reason).toBe("mismatchReason");
+    expect(mismatchKeys(6, "toyota.amount")).toEqual({
+      reason: "toyota.mismatchReason",
+      expected: "toyota.expectedAmount",
+    });
+    expect(mismatchKeys(6, "commission.amount")?.expected).toBe(
+      "commission.expectedAmount",
+    );
+  });
+
+  it("is not found for any other field", () => {
+    expect(mismatchKeys(4, "bank")).toBeNull();
+    expect(mismatchKeys(1, "accessoryAmount")).toBeNull();
+    expect(mismatchKeys(6, "toyota.invoiceNumber")).toBeNull();
+  });
+
+  it("goes when the amount typed matches the expected one, and a typed reason with it", () => {
+    const saved = toDraft(
+      4,
+      { mismatchReason: "Diferencia por comisión" },
+      { expectedAmount: "35000.00" },
+    );
+    const off = applyChange(4, saved, saved, "depositedAmount", "34000");
+    expect(off.mismatchReason).toBe("Diferencia por comisión");
+    const matching = applyChange(4, saved, off, "depositedAmount", "35000");
+    expect(matching.mismatchReason).toBe("");
+  });
+
+  it("is kept while the amounts differ", () => {
+    const saved = toDraft(4, {}, { expectedAmount: "35000.00" });
+    const typed = applyChange(
+      4,
+      saved,
+      saved,
+      "mismatchReason",
+      "Faltó un pago",
+    );
+    const next = applyChange(4, saved, typed, "depositedAmount", "34000");
+    expect(next.mismatchReason).toBe("Faltó un pago");
+  });
+
+  it("goes for the invoice whose amount matches, and only that one", () => {
+    const saved = toDraft(
+      6,
+      {
+        toyota: { mismatchReason: "a" },
+        commission: { mismatchReason: "b" },
+      },
+      {
+        toyota: { expectedAmount: "27000.00" },
+        commission: { expectedAmount: "3500.00" },
+      },
+    );
+    const next = applyChange(6, saved, saved, "toyota.amount", "27000");
+    expect(next["toyota.mismatchReason"]).toBe("");
+    expect(next["commission.mismatchReason"]).toBe("b");
+  });
+});
+
+describe("what is sent for an amount", () => {
+  const saved = toDraft(1, {
+    initialToyotaAmount: "27500.00",
+    initialCommission: "3000.00",
+    accessoryAmount: "2500.00",
+    releaseProcessingAmount: "2000.00",
+  });
+
+  it("is nothing when it is the same amount written another way", () => {
+    expect(toPayload(1, saved, { ...saved, accessoryAmount: "2500" })).toEqual(
+      {},
+    );
+    expect(
+      toPayload(1, saved, { ...saved, accessoryAmount: "2500.0" }),
+    ).toEqual({});
+    expect(isDirty(1, saved, { ...saved, accessoryAmount: "2500" })).toBe(
+      false,
+    );
+  });
+
+  it("is the amount, without a dot left hanging", () => {
+    expect(toPayload(1, saved, { ...saved, accessoryAmount: "2600." })).toEqual(
+      {
+        accessoryAmount: "2600",
+      },
+    );
+    expect(
+      toPayload(1, saved, { ...saved, accessoryAmount: "2600.50" }),
+    ).toEqual({
+      accessoryAmount: "2600.50",
+    });
+  });
+
+  it("is null when an amount is cleared", () => {
+    expect(toPayload(1, saved, { ...saved, accessoryAmount: "" })).toEqual({
+      accessoryAmount: null,
+    });
   });
 });

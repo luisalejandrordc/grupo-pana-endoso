@@ -51,11 +51,12 @@ export function useSale(id: string) {
   });
 }
 
-export function useTask(saleId: string, number: number) {
+export function useTask(saleId: string, number: number, enabled = true) {
   return useQuery({
     queryKey: saleKeys.task(saleId, number),
     queryFn: () => tasksApi.get(saleId, number),
     staleTime: 0,
+    enabled,
   });
 }
 

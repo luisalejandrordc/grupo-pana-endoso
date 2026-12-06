@@ -309,7 +309,9 @@ describe("unsaved changes", () => {
       await screen.findByText("Hay cambios sin guardar"),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Volver" }));
-    expect(screen.getByLabelText(/Monto de accesorios/)).toHaveValue("99");
+    expect(screen.getByLabelText(/Monto de accesorios/)).toHaveValue(
+      "USD 99.00",
+    );
     expect(screen.getByTestId("where")).not.toHaveTextContent("task=3");
   });
 

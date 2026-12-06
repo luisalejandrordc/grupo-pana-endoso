@@ -121,7 +121,7 @@ describe("saving and completing", () => {
     const patch = requests.find((r) => r.method === "PATCH")!;
     expect(patch.body).toEqual({
       version: 3,
-      data: { accessoryAmount: "1200.5" },
+      data: { accessoryAmount: "1200.50" },
     });
   });
 
@@ -247,7 +247,7 @@ describe("a completed task", () => {
     );
     expect(requests.find((r) => r.method === "PATCH")!.body).toEqual({
       version: 3,
-      data: { initialCommission: "2600" },
+      data: { initialCommission: "2600.00" },
       reason: "Error de digitación",
     });
   });

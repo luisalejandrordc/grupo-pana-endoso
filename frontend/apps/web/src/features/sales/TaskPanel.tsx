@@ -13,6 +13,7 @@ import {
   normalizeDni,
   useIdentityLookup,
 } from "../../shared/lookup/useIdentityLookup";
+import { MoneyField } from "../../shared/ui/MoneyField";
 import { tasksApi, type ApiSale, type ApiTaskDetail } from "./api";
 import { ReasonDialog } from "./dialogs";
 import { errorText, fieldErrors, phaseLabels } from "./labels";
@@ -20,10 +21,12 @@ import { TaskBadge } from "./pills";
 import { useSaleMutation, useTask } from "./queries";
 import { TaskDocuments } from "./TaskDocuments";
 import {
+  amountsCoincide,
   amountsDiffer,
   applyChange,
   applyLookup,
   isDirty,
+  liveAmounts,
   lockedKeys,
   SIGNER_LOOKUP_TYPE,
   taskForms,
@@ -108,6 +111,15 @@ function TaskBody({
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const lookup = useIdentityLookup();
+  // Task 3's final commission is worked out from task 1's amounts, which are read while this task is open.
+  const quote = useTask(sale.id, 1, number === 3);
+  // The calculated amounts follow what is typed, as the server will work them out when it is saved.
+  const live = liveAmounts(
+    number,
+    saved,
+    draft,
+    quote.data?.data as Record<string, unknown> | undefined,
+  );
   const warnings = task.warnings.map((warning) => warning.message);
 
   // A new version or status from the server replaces whatever was typed: it is now what the server holds.
@@ -239,6 +251,7 @@ function TaskBody({
     const value = draft[key] ?? "";
     const disabled = !editable || locked.includes(def.key);
     let hint = def.hint;
+    let blocked = false;
     if (locked.includes(def.key))
       hint =
         "Bloqueado: hay tareas posteriores completadas. Reabre las tareas en orden inverso para corregirlo.";
@@ -248,7 +261,11 @@ function TaskBody({
         number === 4 || number === 5 ? "depositedAmount" : "amount",
       );
       const expectedKey = key.replace("mismatchReason", "expectedAmount");
-      if (
+      if (amountsCoincide(draft[amountKey], saved[expectedKey])) {
+        // The amounts are the same: there is nothing to explain, so nothing can be written.
+        blocked = true;
+        hint = "Los montos coinciden: no hace falta un motivo.";
+      } else if (
         amountsDiffer(draft[amountKey], saved[expectedKey]) &&
         value.trim() === ""
       )
@@ -256,25 +273,44 @@ function TaskBody({
           "El monto no coincide con el esperado: escribe el motivo antes de guardar.";
     }
     const className = def.wide ? "span-2" : "";
-    if (def.readOnly)
+    if (def.readOnly) {
+      // What the server works out, worked out here too as the data is typed.
+      const amount =
+        def.kind === "money" && key in live ? live[key] : saved[key];
+      let note = def.hint;
+      if (
+        key === "finalCommission" &&
+        amount !== null &&
+        amount !== "" &&
+        Number(amount) <= 0
+      )
+        note =
+          "La comisión final debe ser mayor que cero: revisa el monto final a Toyota.";
       return (
-        <Field
-          key={key}
-          label={def.label}
-          hint={def.hint}
-          className={className}
-        >
+        <Field key={key} label={def.label} hint={note} className={className}>
           <div className="readonly-value">
-            {def.kind === "money"
-              ? formatMoneyText(saved[key])
-              : saved[key] || "—"}
+            {def.kind === "money" ? formatMoneyText(amount) : amount || "—"}
           </div>
         </Field>
       );
+    }
     const set = (next: string) => {
       setDraft((old) => applyChange(number, saved, old, key, next));
       if (signer && key.startsWith("signerDocument")) lookup.reset();
     };
+    if (def.kind === "money")
+      return (
+        <MoneyField
+          key={key}
+          label={def.label}
+          value={value}
+          onChange={set}
+          hint={hint}
+          error={errors[key]}
+          className={className}
+          disabled={disabled}
+        />
+      );
     const readOnly =
       namesLocked &&
       (def.key === "signerFirstName" || def.key === "signerLastName");
@@ -302,9 +338,8 @@ function TaskBody({
         ) : (
           <input
             type={def.kind === "date" ? "date" : "text"}
-            inputMode={def.kind === "money" ? "decimal" : undefined}
             value={value}
-            disabled={disabled}
+            disabled={disabled || blocked}
             readOnly={readOnly}
             maxLength={def.limit}
             placeholder={def.placeholder}

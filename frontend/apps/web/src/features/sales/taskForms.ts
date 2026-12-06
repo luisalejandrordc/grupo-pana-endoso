@@ -396,8 +396,18 @@ export function toPayload(
     if (def.readOnly) continue;
     const next = (draft[key] ?? "").trim();
     const before = (saved[key] ?? "").trim();
-    if (next === before) continue;
-    const value = next === "" ? null : next;
+    if (def.kind === "money") {
+      // An amount is the same amount however it is written (`35000` and `35000.00`), and is sent without a stray dot.
+      const a = centsOf(next);
+      const b = centsOf(before);
+      if (a !== null && b !== null ? a === b : next === before) continue;
+    } else if (next === before) continue;
+    const value =
+      next === ""
+        ? null
+        : def.kind === "money"
+          ? next.replace(/\.$/, "")
+          : next;
     if (group.prefix) {
       const nested =
         (payload[group.prefix] as Record<string, unknown> | undefined) ?? {};
@@ -470,6 +480,10 @@ export function applyChange(
   value: string,
 ): Draft {
   const next = { ...draft, [key]: value };
+  // An amount that now matches the expected one needs no explanation: a reason left from before goes.
+  const keys = mismatchKeys(number, key);
+  if (keys && amountsCoincide(value, saved[keys.expected]))
+    next[keys.reason] = "";
   if (number !== 2) return next;
   if (SIGNER_NAME_KEYS.includes(key)) {
     const untouched =
@@ -501,5 +515,108 @@ export function applyLookup(
     signerFirstName: found.firstName ?? draft.signerFirstName ?? "",
     signerLastName: found.lastName ?? draft.signerLastName ?? "",
     signerNameSource: "looked_up",
+  };
+}
+
+const AMOUNT = /^\d{1,10}(\.\d{0,2})?$/;
+
+/** An amount typed or stored as text, in cents; null when it is not an amount (a lone dot, letters, nothing). */
+export function centsOf(text: string | undefined): number | null {
+  const value = (text ?? "").trim();
+  if (!AMOUNT.test(value)) return null;
+  const [whole, decimals = ""] = value.split(".");
+  return Number(whole) * 100 + Number((decimals + "00").slice(0, 2));
+}
+
+/** Cents as the plain amount the API speaks: `3500050` → `35000.50`. */
+export function centsToText(cents: number): string {
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
+
+/**
+ * The amounts the server works out, worked out here as the person types, so they follow the data instead of
+ * waiting for a save. The server still computes them (and is the authority); these are the same formulas. An
+ * amount is null while something it needs is missing, as on the server, and absent when what it needs has not
+ * arrived yet (task 3 reads task 1's amounts), so the saved value stays on screen meanwhile.
+ *
+ * - Task 1, the quoted final price: the four amounts added.
+ * - Task 3, the final commission: the initial Toyota amount and the initial commission, less the final Toyota amount.
+ */
+export function liveAmounts(
+  number: number,
+  saved: Draft,
+  draft: Draft,
+  /** Task 1's data, for task 3. */
+  quote?: Record<string, unknown> | null,
+): Record<string, string | null> {
+  // While the amounts it depends on are as saved, the server's own value stands; it is replaced only by an edit.
+  const touched = (keys: string[]) =>
+    keys.some((key) => !sameAmount(draft[key], saved[key]));
+  if (number === 1) {
+    const keys = [
+      "initialToyotaAmount",
+      "initialCommission",
+      "accessoryAmount",
+      "releaseProcessingAmount",
+    ];
+    if (!touched(keys)) return {};
+    const parts = keys.map((key) => centsOf(draft[key]));
+    return {
+      quotedFinalPrice: parts.every((p) => p !== null)
+        ? centsToText((parts as number[]).reduce((a, b) => a + b, 0))
+        : null,
+    };
+  }
+  if (number === 3 && quote && touched(["finalToyotaAmount"])) {
+    const toyota = centsOf(String(quote.initialToyotaAmount ?? ""));
+    const commission = centsOf(String(quote.initialCommission ?? ""));
+    const final = centsOf(draft.finalToyotaAmount);
+    return {
+      finalCommission:
+        toyota !== null && commission !== null && final !== null
+          ? centsToText(toyota + commission - final)
+          : null,
+    };
+  }
+  return {};
+}
+
+/** The same amount however it is written (`35000` and `35000.00`); anything else is compared as text. */
+function sameAmount(a: string | undefined, b: string | undefined) {
+  const x = centsOf(a);
+  const y = centsOf(b);
+  return x !== null && y !== null
+    ? x === y
+    : (a ?? "").trim() === (b ?? "").trim();
+}
+
+/** Whether two amounts are both amounts and the same one. */
+export function amountsCoincide(a: string | undefined, b: string | undefined) {
+  const x = centsOf(a);
+  const y = centsOf(b);
+  return x !== null && y !== null && x === y;
+}
+
+/**
+ * For the amount a person types against an expected one (a deposit, an invoice), the keys of its reason and of
+ * the expected amount; null for any other field.
+ */
+export function mismatchKeys(
+  number: number,
+  key: string,
+): { reason: string; expected: string } | null {
+  const amount =
+    number === 4 || number === 5
+      ? "depositedAmount"
+      : number === 6
+        ? "amount"
+        : null;
+  if (!amount || !(key === amount || key.endsWith(`.${amount}`))) return null;
+  const prefix = key.slice(0, key.length - amount.length);
+  return {
+    reason: `${prefix}mismatchReason`,
+    expected: `${prefix}expectedAmount`,
   };
 }

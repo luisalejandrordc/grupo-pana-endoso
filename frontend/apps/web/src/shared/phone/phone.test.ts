@@ -202,3 +202,24 @@ describe("phoneProblem", () => {
     expect(phoneProblem("12345")).toBe("El teléfono no es válido.");
   });
 });
+
+describe("countryByName", () => {
+  it("finds a country by its name, whatever the accents and capitals", async () => {
+    const { countryByName } = await import("./countries");
+    expect(countryByName("Perú")?.iso).toBe("PE");
+    expect(countryByName("peru")?.iso).toBe("PE");
+    expect(countryByName("  PERÚ ")?.iso).toBe("PE");
+    expect(countryByName("islas aland")?.iso).toBe("AX");
+  });
+
+  it("finds nothing for what is not a country's name, as a nationality is", async () => {
+    const { countryByName } = await import("./countries");
+    expect(countryByName("Peruana")).toBeUndefined();
+    expect(countryByName("")).toBeUndefined();
+  });
+
+  it("gives every country a name of its own", async () => {
+    const { COUNTRIES, countryByName } = await import("./countries");
+    for (const c of COUNTRIES) expect(countryByName(c.name)?.iso).toBe(c.iso);
+  });
+});
