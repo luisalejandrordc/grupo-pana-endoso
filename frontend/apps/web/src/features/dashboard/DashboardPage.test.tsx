@@ -366,6 +366,8 @@ interface Call {
 let calls: Call[];
 let failSummary: boolean;
 let failedEmails: { type: string; count: number }[];
+/** How long a mocked request takes, in ms. A real one is never instant. */
+let latency: number;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -377,6 +379,7 @@ beforeEach(() => {
   calls = [];
   failSummary = false;
   failedEmails = [];
+  latency = 0;
   // jsdom has no ResizeObserver, which the charts use to measure themselves.
   vi.stubGlobal(
     "ResizeObserver",
@@ -392,6 +395,7 @@ beforeEach(() => {
       const url = new URL(String(input), "http://localhost");
       const path = url.pathname.replace("/api/v1", "");
       calls.push({ path, params: url.searchParams });
+      if (latency > 0) await new Promise((r) => setTimeout(r, latency));
       if (path === "/advisors")
         return json({
           items: [
@@ -458,6 +462,9 @@ describe("DashboardPage, refresh", () => {
       screen.queryByRole("button", { name: /^Actualizar$/ }),
     ).not.toBeInTheDocument();
     const before = summaryCalls().length;
+    // With an instant answer the "fetching" state would never be rendered, so the refresh takes a little, as a
+    // real request does.
+    latency = 100;
     await vi.advanceTimersByTimeAsync(MIN);
     await waitFor(() => expect(summaryCalls().length).toBeGreaterThan(before));
     // The numbers stay on screen, dimmed for a moment so the refresh is noticed even when it is quick.
@@ -1138,16 +1145,19 @@ describe("DashboardPage, process tab", () => {
 
     it("lays the completed sales out by width: quoted, Toyota and income, and what the income is made of", async () => {
       await openFinance();
-      const tile = (label: string) =>
-        Array.from(document.querySelectorAll<HTMLElement>(".share-tile")).find(
-          (t) => t.querySelector(".share-label")?.textContent === label,
-        ) as HTMLElement;
-      expect(
-        Array.from(document.querySelectorAll(".share-tile .share-label")).map(
-          (l) => l.textContent,
-        ),
-      ).toEqual([
+      // The quoted value heads the flow. Below it come two bars: what goes to Toyota and the income, and then what
+      // the income is made of. Each part of a bar is a segment whose tooltip names it.
+      expect(document.querySelector(".flow-total-label")).toHaveTextContent(
         "Valor cotizado",
+      );
+      const segments = Array.from(
+        document.querySelectorAll<HTMLElement>(".flow-seg"),
+      );
+      const nameOf = (segment: HTMLElement) =>
+        segment.querySelector("[role=tooltip] strong")?.textContent;
+      const tile = (label: string) =>
+        segments.find((segment) => nameOf(segment) === label) as HTMLElement;
+      expect(segments.map(nameOf)).toEqual([
         "Monto final a Toyota",
         "Ingreso total",
         "Comisión total",
@@ -1173,13 +1183,15 @@ describe("DashboardPage, process tab", () => {
       ).toHaveTextContent(/42[.,]9 % del ingreso total/);
     });
 
-    it("lists the invoices without their quantity, with the currency in the headers and the money that differs", async () => {
+    it("lists the invoices by kind with their count, total, mean and spread, and the money that differs", async () => {
       await openFinance();
       const heading = screen.getByRole("heading", {
         name: "Facturas del periodo",
       });
       const card = heading.closest(".panel") as HTMLElement;
-      expect(card).toHaveTextContent("1 factura de cada tipo");
+      expect(card).toHaveTextContent(
+        "Según la fecha de la factura y con la facturación completada",
+      );
       const table = within(card).getByRole("table");
       expect(
         within(table)
@@ -1187,16 +1199,25 @@ describe("DashboardPage, process tab", () => {
           .map((th) => th.textContent),
       ).toEqual([
         "Factura",
-        "Monto (USD)",
+        "Cantidad",
+        "Monto total",
+        "Promedio",
+        "Desviación estándar",
         "Con diferencia",
-        "Diferencia (USD)",
       ]);
+      // Amounts carry their currency in the text, as "USD 100.00", never as a "US$" symbol.
       expect(table).not.toHaveTextContent("US$");
       const toyotaRow = within(table)
         .getByText("Toyota")
         .closest("tr") as HTMLElement;
-      expect(within(toyotaRow).getByText("100.00")).toBeInTheDocument();
-      expect(within(toyotaRow).getByText("40.00")).toHaveClass("badge-warn");
+      // One invoice of 100: the total and the mean are both 100, and its spread is 12.50.
+      expect(within(toyotaRow).getByText("1")).toBeInTheDocument();
+      expect(within(toyotaRow).getAllByText("USD 100.00")).toHaveLength(2);
+      expect(within(toyotaRow).getByText("USD 12.50")).toBeInTheDocument();
+      // One invoice differs from the expected amount, by 40.
+      expect(within(toyotaRow).getByText("1 · USD 40.00")).toHaveClass(
+        "badge-warn",
+      );
     });
 
     it("counts the payments and invoices that differ and adds up how far they are", async () => {
