@@ -3,7 +3,8 @@
  * whole box (so a click opens the native list, with the names, and keyboards, screen readers and phones' pickers
  * keep working); what is seen is drawn under it.
  */
-.phone-code {
+.phone-code,
+.country-box {
   position: relative;
   display: flex;
   flex: none;
@@ -16,21 +17,25 @@
   color: var(--ink);
 }
 
-.phone-code:hover {
+.phone-code:hover,
+.country-box:hover {
   border-color: var(--ink-4);
 }
 
-.phone-code:focus-within {
+.phone-code:focus-within,
+.country-box:focus-within {
   border-color: var(--ink);
   box-shadow: var(--ring);
 }
 
-.phone-code:has(select:disabled) {
+.phone-code:has(select:disabled),
+.country-box:has(select:disabled) {
   background: var(--surface-3);
   color: var(--ink-3);
 }
 
-.phone-code-face {
+.phone-code-face,
+.country-face {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -45,12 +50,14 @@
   font-weight: 600;
 }
 
-.phone-code-face svg {
+.phone-code-face svg,
+.country-face svg {
   flex: none;
   color: var(--ink-3);
 }
 
-.phone-code-select {
+.phone-code-select,
+.country-select {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -59,7 +66,8 @@
   cursor: pointer;
 }
 
-.phone-code-select:disabled {
+.phone-code-select:disabled,
+.country-select:disabled {
   cursor: not-allowed;
 }
 
@@ -75,4 +83,22 @@
 
 .flag-empty {
   background: var(--surface-3);
+}
+
+/* The nationality: the whole width of its field, the flag and the name, and the arrow at the end. */
+.country-box {
+  flex: none;
+  width: 100%;
+}
+
+.country-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.country-name.is-placeholder {
+  color: var(--ink-4);
 }

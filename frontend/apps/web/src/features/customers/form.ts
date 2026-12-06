@@ -194,13 +194,14 @@ export function validateForm(form: CustomerForm): FormErrors {
     required("firstName", "El nombre es obligatorio.");
     required("lastName", "El apellido es obligatorio.");
     required("gender", "Selecciona el género.");
+    required("nationality", "Selecciona el país de nacionalidad.");
   } else {
     required("legalName", "La razón social es obligatoria.");
     required("contactFirstName", "El nombre del contacto es obligatorio.");
     required("contactLastName", "El apellido del contacto es obligatorio.");
     required("contactJobTitle", "El cargo del contacto es obligatorio.");
+    required("nationality", "Selecciona el país.");
   }
-  required("nationality", "La nacionalidad es obligatoria.");
   if (!f.phone) errors.phone = "El teléfono es obligatorio.";
   else {
     const problem = phoneProblem(f.phone);

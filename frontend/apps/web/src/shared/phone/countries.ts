@@ -290,6 +290,22 @@ for (const [iso, dial] of RAW)
 export const countryByIso = (iso: string): Country | undefined =>
   byIso.get(iso);
 
+/** A name as it is compared: without accents or capitals, so "peru" finds "Perú". */
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+const byName = new Map(
+  COUNTRIES.map((country) => [plain(country.name), country]),
+);
+
+/** The country with that name, however it is written (accents and capitals do not matter). */
+export const countryByName = (name: string): Country | undefined =>
+  byName.get(plain(name));
+
 /** The main country of a calling code ("1" → Estados Unidos). */
 export const countryByDial = (dial: string): Country | undefined =>
   byDial.get(dial);

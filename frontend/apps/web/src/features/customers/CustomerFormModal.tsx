@@ -8,6 +8,7 @@ import {
 import { LookupIconButton } from "../../shared/lookup/LookupIconButton";
 import { useExistenceCheck } from "../../shared/lookup/useExistenceCheck";
 import type { Role } from "../../shared/types";
+import { CountryField } from "../../shared/ui/CountryField";
 import { PhoneField } from "../../shared/ui/PhoneField";
 import { customersApi, type ApiCustomer } from "./api";
 import { DeleteDialog, StatusDialog } from "./CustomerDialogs";
@@ -293,7 +294,7 @@ export function CustomerFormModal({
         description={
           editing
             ? `${current?.displayName ?? ""} · ${current?.documentType} ${current?.documentNumber}`
-            : "Se creará la cuenta y se enviará un enlace de activación al correo de contacto ingresado."
+            : "Al ingresar el documento verificamos si el cliente ya existe; con un DNI o RUC también puedes autocompletar su nombre."
         }
         onClose={onClose}
         footer={
@@ -464,12 +465,12 @@ export function CustomerFormModal({
                     <option value="M">Masculino</option>
                   </select>
                 </Field>
-                <Field label="Nacionalidad" error={errors.nationality}>
-                  <input
-                    value={form.nationality}
-                    onChange={(event) => set("nationality", event.target.value)}
-                  />
-                </Field>
+                <CountryField
+                  label="País de nacionalidad"
+                  value={form.nationality}
+                  onChange={(value) => set("nationality", value)}
+                  error={errors.nationality}
+                />
               </div>
             </>
           ) : (
@@ -481,12 +482,12 @@ export function CustomerFormModal({
                   onChange={(event) => set("legalName", event.target.value)}
                 />
               </Field>
-              <Field label="País o nacionalidad" error={errors.nationality}>
-                <input
-                  value={form.nationality}
-                  onChange={(event) => set("nationality", event.target.value)}
-                />
-              </Field>
+              <CountryField
+                label="País"
+                value={form.nationality}
+                onChange={(value) => set("nationality", value)}
+                error={errors.nationality}
+              />
             </>
           )}
           {lockedNames && (

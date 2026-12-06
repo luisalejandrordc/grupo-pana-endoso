@@ -1,29 +1,19 @@
 import { Field, Icon } from "@endosoflow/ui";
 import { useState } from "react";
 import { COUNTRIES, countryByIso, type Country } from "../phone/countries";
-import { flagUrl } from "../phone/flags";
 import {
   composePhone,
   maxNationalLength,
   parsePhone,
   sanitizeNational,
 } from "../phone/phone";
+import { Flag } from "./Flag";
 
 const options = COUNTRIES.map((country) => (
   <option key={country.iso} value={country.iso}>
     {country.name} (+{country.dial})
   </option>
 ));
-
-/** A country's flag, as a small image (a blank box when there is none, so the code never moves). */
-function Flag({ iso }: { iso: string }) {
-  const url = flagUrl(iso);
-  return url ? (
-    <img className="flag" src={url} alt="" width={24} height={16} />
-  ) : (
-    <span className="flag flag-empty" />
-  );
-}
 
 /**
  * A phone number with its country: a selector of every country's calling code (Peru, +51, to begin with) and the
