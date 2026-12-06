@@ -252,7 +252,7 @@ func TestStaffFileDefaultsAndSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := people[0]; p.DocumentType != "DNI" || p.Nationality != "Peruana" || p.Role != "system_admin" {
+	if p := people[0]; p.DocumentType != "DNI" || p.Nationality != "Perú" || p.Role != "system_admin" {
 		t.Errorf("defaults were not applied: %+v", p)
 	}
 	spec := realSpecs(people)[0]
